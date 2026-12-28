@@ -1,4 +1,8 @@
 # Secrets and local config — never commit
+# Private copies live only in these ignored files:
+#   ios/HabitCalendar/FirebaseConfig.plist
+#   pi/settings.local.json
+#   ~/.config/unplanned-life/settings.json on the Pi
 **/settings.json
 **/settings.local.json
 **/settings.demo.json
