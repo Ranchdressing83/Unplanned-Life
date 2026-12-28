@@ -32,15 +32,13 @@ This uses `sample/demo.ics`, not the Outlook feed.
 
 ## Firebase (Spark, free)
 
-This environment was not signed in to the existing Firebase account, so the project was not created here.
+The Firebase project for this app is `unplanned-life-cal` on the Spark plan. Billing is off. The other Firebase project on the account was left alone.
 
-On the laptop, after signing in to Firebase:
+Still needed on your side:
 
-1. Create a **new** Firebase project. Stay on the Spark plan. Do not enable Blaze.
-2. Turn on Authentication → Email/Password. Create one user for yourself. Then disable new sign-ups.
-3. Create a Cloud Firestore database.
-4. From this repo: `npx -y firebase-tools@latest use YOUR_PROJECT_ID` then `npx -y firebase-tools@latest deploy --only firestore:rules`
-5. Copy the web API key and project ID into the Pi private settings and into `ios/HabitCalendar/FirebaseConfig.plist`. Do not commit those files.
+1. In the Firebase console, create one Email/Password user for yourself. Then disable new sign-ups.
+2. Copy the project ID and web API key into the Pi private settings and into `ios/HabitCalendar/FirebaseConfig.plist`. Do not commit those files.
+3. Rules are already deployed. To redeploy later: `npx -y firebase-tools@latest deploy --only firestore,auth --project unplanned-life-cal`
 
 The Pi can sign in with the same email/password stored only in the private Pi settings, or with a service account JSON stored next to that file.
 
