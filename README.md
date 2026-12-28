@@ -2,6 +2,8 @@
 
 Personal habit tracker and current-month calendar. The phone controls habits and settings. The Raspberry Pi screen is a dark glance calendar.
 
+Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, and later edits: [SETUP.md](SETUP.md).
+
 Time zone is Eastern (`America/New_York`). Habits are Workout, Read, Drink, and Smoke. A checked Smoke box means smoked that day.
 
 ## What is in this repo
