@@ -1,0 +1,104 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Single-user personal project. Access requires Firebase Auth.
+// The Outlook ICS URL is never stored here.
+//
+// Collection: habitDays
+// Document ID: YYYY-MM-DD
+// Fields:
+//   - workout: bool (required)
+//   - read: bool (required)
+//   - drink: bool (required)
+//   - smoke: bool (required) — true means smoked that day
+//
+// Collection: settings
+// Document ID: app
+// Fields:
+//   - look: string ("month" | "habits")
+//   - darkMode: bool
+//   - displayOn: bool
+//   - defaultWindows: list of maps {start, end, action}
+//   - dayOverrides: map of date -> {mode, windows?}
+//
+// Collection: calendar
+// Document ID: snapshot
+// Fields:
+//   - fetchedAt: string
+//   - stale: bool
+//   - eventsJson: string (cached event details, not the ICS URL)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidHabitDay(data) {
+      return data.keys().hasOnly(['workout', 'read', 'drink', 'smoke'])
+        && data.workout is bool
+        && data.read is bool
+        && data.drink is bool
+        && data.smoke is bool;
+    }
+
+    function isValidWindow(window) {
+      return window.keys().hasOnly(['start', 'end', 'action'])
+        && window.start is string
+        && window.start.size() == 5
+        && window.end is string
+        && window.end.size() == 5
+        && window.action in ['off', 'dim'];
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasOnly(['look', 'darkMode', 'displayOn', 'defaultWindows', 'dayOverrides'])
+        && data.look in ['month', 'habits']
+        && data.darkMode is bool
+        && data.displayOn is bool
+        && data.defaultWindows is list
+        && data.defaultWindows.size() > 0
+        && data.defaultWindows.size() <= 8
+        && data.dayOverrides is map
+        && data.dayOverrides.size() <= 400;
+    }
+
+    function isValidCalendar(data) {
+      return data.keys().hasOnly(['fetchedAt', 'stale', 'eventsJson'])
+        && data.fetchedAt is string
+        && data.fetchedAt.size() <= 40
+        && data.stale is bool
+        && data.eventsJson is string
+        && data.eventsJson.size() <= 180000;
+    }
+
+    match /habitDays/{day} {
+      allow read: if isSignedIn() && day.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow create, update: if isSignedIn()
+        && day.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidHabitDay(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /settings/app {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /calendar/snapshot {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidCalendar(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

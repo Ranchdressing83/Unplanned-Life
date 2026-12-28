@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="dash">
+  <main class="panel">
+    <h1>Habit calendar</h1>
+    <form method="post">
+      <label>Password <input type="password" name="password" autofocus></label>
+      <button type="submit">Open dashboards</button>
+    </form>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  </main>
+</body>
+</html>

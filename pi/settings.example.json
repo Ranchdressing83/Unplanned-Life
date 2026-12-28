@@ -1,0 +1,15 @@
+{
+  "timezone": "America/New_York",
+  "ics_url": "PASTE_OUTLOOK_ICS_URL_HERE",
+  "dashboard_password": "CHANGE_ME",
+  "listen_host": "0.0.0.0",
+  "listen_port": 5000,
+  "apply_display_power": false,
+  "firebase": {
+    "project_id": "YOUR_FIREBASE_PROJECT_ID",
+    "api_key": "YOUR_FIREBASE_WEB_API_KEY",
+    "owner_email": "YOUR_SIGN_IN_EMAIL",
+    "owner_password": "YOUR_SIGN_IN_PASSWORD",
+    "service_account_path": ""
+  }
+}

@@ -1,1 +1,97 @@
-# Unplanned-Life
+# Unplanned Life
+
+Personal habit tracker and current-month calendar. The phone controls habits and settings. The Raspberry Pi screen is a dark glance calendar.
+
+Time zone is Eastern (`America/New_York`). Habits are Workout, Read, Drink, and Smoke. A checked Smoke box means smoked that day.
+
+## What is in this repo
+
+- `pi/` — Flask glance page, home Wi-Fi dashboards, SQLite cache, ICS reader
+- `ios/` — personal iPhone app to install from Xcode
+- `scripts/deploy-to-pi.sh` — laptop deploy over SSH/Wi-Fi
+- `scripts/install-on-pi.sh` — first-time Pi install
+- `firebase/` — Firestore rules. No keys.
+- `pi/settings.example.json` — placeholder settings. No real calendar URL.
+
+Private files stay off git:
+
+- Pi: `~/.config/unplanned-life/settings.json`
+- iPhone: `ios/HabitCalendar/FirebaseConfig.plist`
+
+## Run locally on a computer
+
+```bash
+./scripts/run-local.sh
+```
+
+- Glance: http://127.0.0.1:5000/
+- Dashboard: http://127.0.0.1:5000/dashboard
+- Local dashboard password: `demo`
+
+This uses `sample/demo.ics`, not the Outlook feed.
+
+## Firebase (Spark, free)
+
+This environment was not signed in to the existing Firebase account, so the project was not created here.
+
+On the laptop, after signing in to Firebase:
+
+1. Create a **new** Firebase project. Stay on the Spark plan. Do not enable Blaze.
+2. Turn on Authentication → Email/Password. Create one user for yourself. Then disable new sign-ups.
+3. Create a Cloud Firestore database.
+4. From this repo: `npx -y firebase-tools@latest use YOUR_PROJECT_ID` then `npx -y firebase-tools@latest deploy --only firestore:rules`
+5. Copy the web API key and project ID into the Pi private settings and into `ios/HabitCalendar/FirebaseConfig.plist`. Do not commit those files.
+
+The Pi can sign in with the same email/password stored only in the private Pi settings, or with a service account JSON stored next to that file.
+
+## Private settings on the Pi
+
+After the first deploy, SSH to the Pi and run:
+
+```bash
+~/unplanned-life/scripts/install-on-pi.sh
+```
+
+Edit `~/.config/unplanned-life/settings.json`:
+
+- `ics_url` — Outlook ICS subscribe link
+- `dashboard_password` — home Wi-Fi dashboard password
+- Firebase project ID, API key, and sign-in
+- `apply_display_power`: `true` when the monitor is attached
+
+The deploy script never overwrites that file or the SQLite cache.
+
+## Deploy from the laptop
+
+Ethernet unplugged, Pi on home Wi-Fi, SSH already working:
+
+```bash
+./scripts/deploy-to-pi.sh
+```
+
+If the hostname is not `raspberrypi.local`:
+
+```bash
+PI_HOST=your-pi-hostname ./scripts/deploy-to-pi.sh
+```
+
+Do not put a Wi-Fi name, password, or IP address in the app.
+
+## iPhone app
+
+1. Copy `ios/FirebaseConfig.example.plist` to `ios/HabitCalendar/FirebaseConfig.plist` and fill in the Firebase values. `PI_HOST` is a hostname, not an IP.
+2. Open `ios/HabitCalendar.xcodeproj` in Xcode.
+3. Select your team, plug in the phone, install with developer mode.
+4. Sign in with Firebase, or connect on home Wi-Fi with the dashboard password.
+
+The phone was not connected during this build.
+
+## Display hours
+
+Default off windows, Eastern: midnight–7am and 10am–6pm. Edit today from the phone or the home Wi-Fi dashboard. Display on/off is a separate control.
+
+## Tests
+
+```bash
+cd pi && PYTHONPATH=. python3 -m pytest tests -q
+```

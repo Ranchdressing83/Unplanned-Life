@@ -1,0 +1,31 @@
+# Secrets and local config — never commit
+**/settings.json
+**/settings.local.json
+**/settings.demo.json
+**/*service-account*.json
+**/firebase-service-account.json
+**/FirebaseConfig.plist
+**/GoogleService-Info.plist
+**/google-services.json
+.env
+.env.*
+
+# Local caches and runtime data
+pi/data/
+*.sqlite
+*.sqlite-journal
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Xcode / macOS
+ios/**/xcuserdata/
+ios/**/*.xcuserstate
+DerivedData/
+.DS_Store
+
+# Editor
+.idea/
+.vscode/
