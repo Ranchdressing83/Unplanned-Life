@@ -170,3 +170,35 @@ GitHub will have the code. It will not have the private files. Repeat steps 3 an
 
 - `ios/HabitCalendar/FirebaseConfig.plist`
 - `~/.config/unplanned-life/settings.json` from the Pi
+
+## Finance setup
+
+Finance uses a fresh ledger in the Unplanned Life Firebase project. The entries,
+budget rules, bills, annual targets, and wall controls live under
+`finance/{ownerUid}/`. Build and test with sample records in a separate project
+before writing data to your live ledger.
+
+1. Deploy the finance rules and the (static) dashboard from this checkout:
+   `firebase deploy --only firestore:rules,hosting --project unplanned-life-cal`.
+   Open the project's `.web.app` URL and sign in with your existing Unplanned
+   Life account. The iPhone Finance tab and Log expense shortcut use the app's existing
+   Firebase sign-in and talk to the same ledger from native screens.
+2. In Firebase Auth, create a separate account for the Pi finance reader. In
+   Firestore, add `financeKiosks/{kioskAuthUid}` containing one string field,
+   `ownerUid`, set to the UID of your personal sign-in. This registration is
+   managed in the Firebase console. Finance reader accounts cannot write
+   finance records or use the existing habit/user collections.
+3. In the Pi's private settings file, add a `finance_wall` object with
+   `owner_uid` (your personal Auth UID), `email` (Pi finance reader email),
+   and `password` (Pi finance reader password). The Finance reader uses the
+   existing `firebase.project_id` and `firebase.api_key`. Deploy the Pi with
+   the existing deploy script. Its loopback kiosk is the only local finance
+   endpoint. A loss of wall-control sync returns it to the regular view until
+   control sync recovers.
+4. Set your budget amounts, add any monthly recurring bills, and set the two
+   annual targets. On iPhone, open **Pi controls**, choose **Money**, select a
+   month and comparison, and press **Apply to wall**. Use **Regular dashboard**
+   to restore the everyday display. A financial review opened privately does
+   not change the Pi.
+
+Run the finance calculation tests with `node --test pi/tests/finance.test.mjs`.

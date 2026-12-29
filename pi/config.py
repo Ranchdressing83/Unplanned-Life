@@ -66,6 +66,7 @@ def load_settings(path: Path | None = None) -> dict:
         ics_url = str(Path(ics_file).expanduser().resolve())
 
     firebase = data.get("firebase") if isinstance(data.get("firebase"), dict) else {}
+    finance_wall = data.get("finance_wall") if isinstance(data.get("finance_wall"), dict) else {}
     password = os.environ.get("UNPLANNED_DASHBOARD_PASSWORD") or data.get(
         "dashboard_password"
     )
@@ -79,6 +80,8 @@ def load_settings(path: Path | None = None) -> dict:
         "listen_port": int(data.get("listen_port") or 5000),
         "apply_display_power": bool(data.get("apply_display_power")),
         "display_output": data.get("display_output") or "HDMI-A-1",
+        "finance_wall": {key: "" if _is_placeholder(finance_wall.get(key)) else finance_wall[key]
+                         for key in ("owner_uid", "email", "password")},
         "firebase": {
             "project_id": ""
             if _is_placeholder(firebase.get("project_id"))

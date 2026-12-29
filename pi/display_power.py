@@ -71,8 +71,8 @@ def in_window(now: datetime, start: str, end: str) -> bool:
 def default_display_settings() -> dict:
     return {
         "look": "month",
-        "darkMode": False,
-        "followPhoneTheme": True,
+        "darkMode": True,
+        "followPhoneTheme": False,
         "hideSmoke": False,
         "showWallTasks": True,
         "displayOn": True,

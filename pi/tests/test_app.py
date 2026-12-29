@@ -143,7 +143,11 @@ def test_hiding_smoke_preserves_recorded_marks(client):
 
 def test_wall_theme_follows_phone_with_manual_override(client):
     client.post("/login", data={"password": "test-pass"})
-    client.post("/api/settings", json={"darkMode": True, "phoneDarkMode": False})
+    assert client.get("/api/glance").get_json()["darkMode"] is True
+    assert client.get("/api/settings").get_json()["settings"]["followPhoneTheme"] is False
+    client.post("/api/settings", json={"darkMode": False})
+    assert client.get("/api/glance").get_json()["darkMode"] is False
+    client.post("/api/settings", json={"followPhoneTheme": True, "darkMode": True, "phoneDarkMode": False})
     assert client.get("/api/glance").get_json()["darkMode"] is False
     client.post("/api/settings", json={"followPhoneTheme": False})
     assert client.get("/api/glance").get_json()["darkMode"] is True
@@ -290,3 +294,50 @@ def test_habit_sync_failure_does_not_prevent_wall_task_sync(client, monkeypatch)
     assert [task["title"] for task in wall["wallTasks"]] == ["Pick up groceries"]
     assert wall["starredDays"]["2032-02-29"] == {"reason": "Trip"}
     assert "Habit sync unavailable" in wall["firebase_error"]
+
+
+def test_finance_wall_rejects_lan_and_nonlocal_hosts(client, monkeypatch):
+    from app import FINANCE_WALL
+
+    monkeypatch.setattr(FINANCE_WALL, "payload", lambda: {"enabled": True, "secret_total": 1200})
+    path = "/api/wall-finance"
+    assert client.get(path, base_url="http://127.0.0.1").get_json()["secret_total"] == 1200
+    assert client.get(path, base_url="http://foreign.test").status_code == 404
+    assert client.get(path, environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).status_code == 404
+    assert "secret_total" not in client.get("/api/glance").get_json()
+
+
+def test_wall_refreshes_entry_coverage_without_needing_a_transaction(monkeypatch):
+    from unittest.mock import Mock
+    from finance_wall import FinanceWall
+
+    wall = FinanceWall({})
+    wall.owner = "owner"
+    revision = "first"
+    through = ""
+
+    def firestore(_method, url):
+        result = Mock()
+        if url.endswith("/wall"):
+            result.status_code = 200
+            result.json.return_value = {"fields": {"enabled": {"booleanValue": True}}}
+        elif url.endswith("/revision"):
+            result.status_code = 200
+            result.json.return_value = {"updateTime": revision}
+        else:
+            result.status_code = 200 if through else 404
+            result.json.return_value = {"fields": {"through": {"stringValue": through}}}
+        return result
+
+    monkeypatch.setattr(wall.client, "_request", firestore)
+    monkeypatch.setattr(wall.client, "_base", lambda: "https://example.test")
+    monkeypatch.setattr(wall.client, "_collection", lambda _path: {})
+    wall.refresh()
+    assert wall.payload()["data"]["enteredThrough"] == ""
+    revision, through = "second", "2027-01-12"
+    wall.refresh()
+    assert wall.payload()["data"]["enteredThrough"] == "2027-01-12"
+    assert wall.payload()["data"]["entries"] == []
+    revision, through = "third", ""
+    wall.refresh()
+    assert wall.payload()["data"]["enteredThrough"] == ""

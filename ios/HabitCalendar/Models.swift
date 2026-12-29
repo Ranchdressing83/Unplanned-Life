@@ -170,7 +170,7 @@ struct DayOverride: Codable, Equatable {
 
 struct DisplaySettings: Codable, Equatable {
     var look: String = "month"
-    var darkMode: Bool = false
+    var darkMode: Bool = true
     var displayOn: Bool = true
     var displayOnUntil: String?
     var defaultWindows: [DisplayWindow] = [
@@ -184,6 +184,8 @@ struct DisplaySettings: Codable, Equatable {
     var showWallTasks: Bool?
     var followPhoneTheme: Bool?
     var phoneDarkMode: Bool?
+
+    var matchesPhoneTheme: Bool { followPhoneTheme == true }
 
     func windows(for weekday: DisplayWeekday) -> [DisplayWindow] {
         weeklyWindows?[weekday.rawValue] ?? defaultWindows

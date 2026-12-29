@@ -318,7 +318,7 @@ function clockView(data) {
 
 function render(data) {
   const isClock = data.look === "clock";
-  document.body.dataset.theme = isClock || data.darkMode ? "dark" : "light";
+  document.body.dataset.theme = isClock || data.darkMode !== false ? "dark" : "light";
   document.body.classList.toggle("clock-look", isClock);
   const shaded = data.screen === "off" || data.screen === "dim";
   if (isClock) {
@@ -349,24 +349,57 @@ function render(data) {
         </div>
         <div class="glance-feeds">${precipitationHtml(data.precipitation)}${subwayHtml(data.subway, data.now)}</div>
       </header>
-      ${isYear ? yearKey(habits, data.weeklyWorkoutGoal) : `<section class="habits" style="--habit-count: ${habits.length}" aria-label="Habit totals">${habitSummaries(habits, data.weeklyWorkoutGoal)}</section>`}
       <div class="wall-content${tasks ? " with-tasks" : ""}">
         <main class="wall-calendar">${body}</main>
         ${tasks}
       </div>
+      ${isYear ? yearKey(habits, data.weeklyWorkoutGoal) : `<section class="habits" style="--habit-count: ${habits.length}" aria-label="Habit totals">${habitSummaries(habits, data.weeklyWorkoutGoal)}</section>`}
     </div>`;
 }
 
+let updatingWall = false;
+let financeVisible = false;
+
 async function tick() {
+  if (updatingWall) return;
+  updatingWall = true;
+  const app = document.getElementById("app");
   try {
-    const response = await fetch("/api/glance", { cache: "no-store" });
+    const isKioskHost = ["localhost", "127.0.0.1"].includes(location.hostname);
+    const financeRequest = isKioskHost
+      ? fetch("/api/wall-finance", { cache: "no-store", signal: AbortSignal.timeout(3000) })
+        .then((response) => response.ok ? response.json() : null).catch(() => null)
+      : Promise.resolve(null);
+    const [response, finance] = await Promise.all([
+      fetch("/api/glance", { cache: "no-store", signal: AbortSignal.timeout(3000) }),
+      financeRequest,
+    ]);
     if (!response.ok) throw new Error("Could not load the wall");
-    render(await response.json());
-  } catch {
-    const app = document.getElementById("app");
-    if (!app.querySelector(".wrap")) {
-      app.innerHTML = '<p class="empty wall-empty" role="status">Wall display unavailable</p>';
+    const normal = await response.json();
+    if (finance?.enabled && /^\d{4}-\d{2}$/.test(finance.month)) {
+      const shade = normal.screen === "off" || normal.screen === "dim"
+        ? `<div class="screen-${normal.screen}" aria-hidden="true"></div>` : "";
+      let review = '<section class="money-review"><h1>Money</h1><p>Waiting for finance data…</p></section>';
+      if (finance.data && finance.view === "charts") {
+        const { renderBoardCharts } = await import("/static/finance/board.mjs");
+        review = renderBoardCharts(finance.data, { ...finance, today: normal.today });
+      } else if (finance.data) {
+        const { renderReview } = await import("/static/finance/review.mjs");
+        review = renderReview(finance.data, { ...finance, today: normal.today });
+      }
+      app.innerHTML = shade + review;
+      financeVisible = true;
+    } else {
+      render(normal);
+      financeVisible = false;
     }
+  } catch {
+    if (financeVisible || !app.querySelector(".wrap")) {
+      app.innerHTML = '<p class="empty wall-empty" role="status">Wall display unavailable</p>';
+      financeVisible = false;
+    }
+  } finally {
+    updatingWall = false;
   }
 }
 

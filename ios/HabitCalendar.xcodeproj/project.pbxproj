@@ -6,8 +6,13 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		F1A4CE001000000000000001 /* money.mjs in Resources */ = {isa = PBXBuildFile; fileRef = F1A4CE001000000000000002 /* money.mjs */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		A11CE0010000000000000001 /* HabitCalendar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HabitCalendar.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1A4CE001000000000000002 /* money.mjs */ = {isa = PBXFileReference; lastKnownFileType = text; name = money.mjs; path = ../pi/static/finance/money.mjs; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -46,6 +51,7 @@
 			isa = PBXGroup;
 			children = (
 				A11CE0010000000000000002 /* HabitCalendar */,
+				F1A4CE001000000000000002 /* money.mjs */,
 				A11CE0010000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -120,6 +126,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F1A4CE001000000000000001 /* money.mjs in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

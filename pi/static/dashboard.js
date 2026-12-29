@@ -146,7 +146,7 @@ function render(data) {
               <input type="checkbox" role="switch" class="switch" id="hide-smoke" ${data.hideSmoke ? "checked" : ""}>
             </label>
           </section>
-          <section class="panel">
+          <section class="panel calendar-agenda" data-theme="dark">
             <h2>Calendar</h2>
             <button id="refresh-cal">${icon("refresh-cw")} Refresh calendar</button>
             ${events ? `<ul class="events-list">${events}</ul>` : '<p class="empty">No events cached</p>'}
@@ -170,10 +170,10 @@ function render(data) {
               </select>
             </label>
             <label class="switch-row">Match iPhone appearance
-              <input type="checkbox" role="switch" class="switch" id="follow-phone-theme" ${settings.followPhoneTheme !== false ? "checked" : ""}>
+              <input type="checkbox" role="switch" class="switch" id="follow-phone-theme" ${settings.followPhoneTheme === true ? "checked" : ""}>
             </label>
-            ${settings.followPhoneTheme === false ? `<label class="switch-row">Wall dark mode
-              <input type="checkbox" role="switch" class="switch" id="dark" ${settings.darkMode ? "checked" : ""}>
+            ${settings.followPhoneTheme !== true ? `<label class="switch-row">Wall dark mode
+              <input type="checkbox" role="switch" class="switch" id="dark" ${settings.darkMode !== false ? "checked" : ""}>
             </label>` : ""}
             <label class="switch-row">Show tasks on wall
               <input type="checkbox" role="switch" class="switch" id="show-wall-tasks" ${data.showWallTasks !== false ? "checked" : ""}>
@@ -260,6 +260,8 @@ let saving = false;
 async function change(path, body, method = "POST") {
   if (saving) return false;
   saving = true;
+  const focused = document.activeElement;
+  const { id, dataset } = focused;
   const controls = document.querySelectorAll("button:enabled, input:enabled, select:enabled");
   controls.forEach((control) => { control.disabled = true; });
   try {
@@ -277,6 +279,13 @@ async function change(path, body, method = "POST") {
   } finally {
     saving = false;
     controls.forEach((control) => { control.disabled = false; });
+    const replacement = id ? document.getElementById(id) :
+      Array.from(document.querySelectorAll("input[data-habit]")).find(
+        (input) => input.dataset.habit === dataset?.habit
+      );
+    if (document.activeElement === document.body) {
+      (focused.isConnected ? focused : replacement)?.focus({ preventScroll: true });
+    }
   }
 }
 

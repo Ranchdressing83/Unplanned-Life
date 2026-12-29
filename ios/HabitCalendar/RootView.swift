@@ -17,6 +17,8 @@ struct RootView: View {
                 .tabItem { Label("Wall", image: "calendar") }
                 StatsView()
                     .tabItem { Label("Stats", image: "chart-no-axes-column") }
+                FinanceView()
+                    .tabItem { Label("Finance", image: "wallet") }
                 SettingsView()
                     .tabItem { Label("Settings", image: "settings") }
             }
@@ -114,9 +116,14 @@ struct CalendarEventsView: View {
                 .listRowBackground(LifeTheme.panel)
             }
         }
-        .lifeListBackground()
+        .scrollContentBackground(.hidden)
+        .background(LifeTheme.calendarBackground)
         .navigationTitle("Calendar Events")
         .toolbar(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(LifeTheme.calendarBackground, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
+        .tint(LifeTheme.calendarToday)
         .refreshable { await store.refresh() }
     }
 }
@@ -162,10 +169,10 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("Match iPhone appearance", isOn: Binding(
-                        get: { store.settings.followPhoneTheme != false },
+                        get: { store.settings.matchesPhoneTheme },
                         set: { store.updateWallAppearance(followPhoneTheme: $0) }
                     ))
-                    if store.settings.followPhoneTheme == false {
+                    if !store.settings.matchesPhoneTheme {
                         Toggle("Dark mode", isOn: Binding(
                             get: { store.settings.darkMode },
                             set: { store.updateWallAppearance(darkMode: $0) }

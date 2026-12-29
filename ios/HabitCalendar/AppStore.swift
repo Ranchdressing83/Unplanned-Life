@@ -29,6 +29,7 @@ final class AppStore: ObservableObject {
 
     let config = AppConfig.load()
     private lazy var firebase = FirebaseClient(config: config)
+    private(set) lazy var finance = FinanceStore(client: firebase)
     private lazy var pi = PiClient(config: config)
     private var phoneUsesDarkMode: Bool?
     private var settingsRevision = 0
@@ -99,6 +100,13 @@ final class AppStore: ObservableObject {
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    func returnToSignIn() {
+        firebase.signOut()
+        signedIn = false
+        usingPi = false
+        status = ""
     }
 
     func updateDate() {
@@ -295,7 +303,7 @@ final class AppStore: ObservableObject {
     }
 
     func syncPhoneTheme() async {
-        guard settings.followPhoneTheme != false, let dark = phoneUsesDarkMode, settings.phoneDarkMode != dark else {
+        guard settings.matchesPhoneTheme, let dark = phoneUsesDarkMode, settings.phoneDarkMode != dark else {
             return
         }
         await perform {

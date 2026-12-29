@@ -1,9 +1,11 @@
 import Foundation
+import CoreFoundation
 
 final class FirebaseClient {
     let config: AppConfig
     private var idToken: String?
     private var refreshToken: String?
+    private var userID: String?
 
     init(config: AppConfig) {
         self.config = config
@@ -24,6 +26,7 @@ final class FirebaseClient {
         try Self.throwIfNeeded(response, data)
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
         idToken = json["idToken"] as? String
+        userID = json["localId"] as? String
         refreshToken = json["refreshToken"] as? String
         UserDefaults.standard.set(email, forKey: "email")
     }
@@ -31,6 +34,7 @@ final class FirebaseClient {
     func signOut() {
         idToken = nil
         refreshToken = nil
+        userID = nil
     }
 
     func loadHabits() async throws -> [String: HabitMarks] {
@@ -88,7 +92,7 @@ final class FirebaseClient {
         let fields = decodeFields(doc["fields"] as? [String: Any] ?? [:])
         var settings = DisplaySettings()
         settings.look = fields["look"] as? String ?? "month"
-        settings.darkMode = fields["darkMode"] as? Bool ?? false
+        settings.darkMode = fields["darkMode"] as? Bool ?? settings.darkMode
         settings.hideSmoke = fields["hideSmoke"] as? Bool
         settings.showWallTasks = fields["showWallTasks"] as? Bool
         settings.followPhoneTheme = fields["followPhoneTheme"] as? Bool
@@ -359,5 +363,86 @@ final class FirebaseClient {
         guard let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) else { return }
         let message = String(data: data, encoding: .utf8) ?? "request failed"
         throw NSError(domain: "Firebase", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+extension FirebaseClient {
+    private func financePath(_ suffix: String) throws -> String {
+        guard let userID, signedIn else { throw URLError(.userAuthenticationRequired) }
+        return "finance/\(userID)/\(suffix)"
+    }
+
+    private func decodeFinance<Record: Decodable>(_ document: [String: Any], as: Record.Type) throws -> Record {
+        var fields = decodeFields(document["fields"] as? [String: Any] ?? [:])
+        fields["id"] = (document["name"] as? String)?.split(separator: "/").last.map(String.init)
+        let json = try JSONSerialization.data(withJSONObject: fields)
+        return try JSONDecoder().decode(Record.self, from: json)
+    }
+
+    func financeRecords<Record: FinanceRecord>(_ type: Record.Type) async throws -> [Record] {
+        let path = try financePath(type.collection)
+        return try await listDocuments(path).map { try decodeFinance($0, as: type) }
+    }
+
+    func financeWallSettings() async throws -> FinanceWallSettings? {
+        guard let document = try await getDocument(financePath("config/wall")) else { return nil }
+        return try decodeFinance(document, as: FinanceWallSettings.self)
+    }
+
+    func financeEnteredThrough() async throws -> String {
+        guard let document = try await getDocument(financePath("config/coverage")) else { return "" }
+        let fields = decodeFields(document["fields"] as? [String: Any] ?? [:])
+        return fields["through"] as? String ?? ""
+    }
+
+    func saveFinanceEnteredThrough(_ day: String) async throws {
+        let path = try financePath("config/coverage")
+        try await commitFinance(path: path, fields: ["through": encodeFinanceScalar(day)], timestampRecord: false)
+    }
+
+    func writeFinance<Record: FinanceRecord>(_ record: Record, deleting: Bool = false) async throws {
+        let path = try financePath("\(Record.collection)/\(record.id)")
+        var fields = try financeFields(record)
+        fields.removeValue(forKey: "id")
+        try await commitFinance(path: path, fields: deleting ? nil : fields.mapValues(encodeFinanceScalar))
+    }
+
+    private func commitFinance(path: String, fields: [String: Any]?, timestampRecord: Bool = true) async throws {
+        let base = "projects/\(config.projectId)/databases/(default)/documents/"
+        let timestamp = ["fieldPath": "updatedAt", "setToServerValue": "REQUEST_TIME"]
+        var recordWrite: [String: Any]
+        if let fields {
+            recordWrite = ["update": ["name": base + path, "fields": fields]]
+            if timestampRecord { recordWrite["updateTransforms"] = [timestamp] }
+        } else {
+            recordWrite = ["delete": base + path]
+        }
+        let revisionWrite: [String: Any] = [
+            "update": ["name": base + (try financePath("config/revision")), "fields": [:]],
+            "updateTransforms": [timestamp],
+        ]
+        let body = try JSONSerialization.data(withJSONObject: ["writes": [recordWrite, revisionWrite]])
+        let (data, response) = try await authorized(documentsURL(":commit", documentOperation: true), method: "POST", body: body)
+        try Self.throwIfNeeded(response, data)
+    }
+
+    func saveFinanceWall(_ settings: FinanceWallSettings) async throws {
+        let fields = try financeFields(settings)
+        try await patch(financePath("config/wall"), body: ["fields": fields.mapValues(encodeFinanceScalar)], mask: Array(fields.keys))
+    }
+
+    private func encodeFinanceScalar(_ value: Any) -> [String: Any] {
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return ["booleanValue": number.boolValue] }
+            return ["integerValue": number.stringValue]
+        }
+        return encodeScalar(value)
+    }
+
+    private func financeFields<Value: Encodable>(_ value: Value) throws -> [String: Any] {
+        guard let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] else {
+            throw EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Expected finance record fields."))
+        }
+        return fields
     }
 }

@@ -34,6 +34,7 @@ from display_power import (
     validate_habit_appearance,
     validate_windows,
 )
+from finance_wall import FinanceWall
 from firebase_sync import FirebaseSync
 from glance_feeds import fetch_arrivals, fetch_precipitation
 from habits import WEEKLY_WORKOUT_GOAL, WORKOUT_TYPES, canonical_date, summarize
@@ -42,6 +43,7 @@ SETTINGS = load_settings()
 TZ = ZoneInfo(SETTINGS["timezone"])
 CACHE = Cache(cache_path())
 FIREBASE = FirebaseSync(SETTINGS)
+FINANCE_WALL = FinanceWall(SETTINGS)
 STATE_LOCK = threading.Lock()
 DISPLAY_LOCK = threading.Lock()
 POWER = {"status": "pending"}
@@ -335,6 +337,22 @@ def dashboard():
 @app.route("/api/glance")
 def api_glance():
     response = jsonify(glance_payload())
+    response.cache_control.no_store = True
+    return response
+
+
+@app.route("/api/wall-finance")
+def api_wall_finance():
+    # Check the peer and host to keep finance off LAN routes, including DNS rebinding.
+    try:
+        address = ipaddress.ip_address(request.remote_addr or "")
+    except ValueError:
+        return "", 404
+    if not (getattr(address, "ipv4_mapped", None) or address).is_loopback:
+        return "", 404
+    if request.host.split(":")[0] not in {"127.0.0.1", "localhost"}:
+        return "", 404
+    response = jsonify(FINANCE_WALL.payload())
     response.cache_control.no_store = True
     return response
 
@@ -646,6 +664,8 @@ def main() -> None:
     ]
     for seconds, action in jobs:
         threading.Thread(target=periodically, args=(seconds, action), daemon=True).start()
+    if FINANCE_WALL.enabled:
+        threading.Thread(target=periodically, args=(8, FINANCE_WALL.refresh), daemon=True).start()
     if FIREBASE.enabled:
         threading.Thread(target=firebase_loop, daemon=True).start()
     app.run(
