@@ -1,5 +1,3 @@
-const HABIT_ORDER = ["workout", "read", "drink", "smoke"];
-
 function escapeHtml(value) {
   return String(value || "")
     .replaceAll("&", "&amp;")
@@ -20,7 +18,7 @@ function render(data) {
   const marks = data.today_marks || {};
   const settings = data.settings || {};
   const todayOverride = (settings.dayOverrides || {})[data.today] || { mode: "default" };
-  const habitRows = HABIT_ORDER.map((key) => {
+  const habitRows = data.habits.map((key) => {
     const item = data.summary[key];
     const checked = marks[key] ? "checked" : "";
     return `<div class="habit-box">
@@ -47,8 +45,9 @@ function render(data) {
 
       <h2>Display</h2>
       <div class="row">
-        <button id="display-on">Display on</button>
-        <button id="display-off">Display off</button>
+        <button id="display-on">Turn on for one hour</button>
+        <button id="display-off">Turn off</button>
+        <button id="display-schedule">Follow schedule</button>
       </div>
       <label>Look
         <select id="look">
@@ -92,8 +91,9 @@ function render(data) {
       load();
     });
   });
-  document.getElementById("display-on").onclick = () => saveSettings({ displayOn: true });
-  document.getElementById("display-off").onclick = () => saveSettings({ displayOn: false });
+  document.getElementById("display-on").onclick = () => saveSettings({ power: "on" });
+  document.getElementById("display-off").onclick = () => saveSettings({ power: "off" });
+  document.getElementById("display-schedule").onclick = () => saveSettings({ power: "schedule" });
   document.getElementById("look").onchange = (event) => saveSettings({ look: event.target.value });
   document.getElementById("dark").onchange = (event) => saveSettings({ darkMode: event.target.checked });
   document.getElementById("save-hours").onclick = () => {

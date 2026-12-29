@@ -10,17 +10,22 @@ rules_version = '2';
 // Collection: habitDays
 // Document ID: YYYY-MM-DD
 // Fields:
-//   - workout: bool (required)
-//   - read: bool (required)
-//   - drink: bool (required)
-//   - smoke: bool (required) — true means smoked that day
+//   - workout, read, drink, smoke, noSpend: optional booleans (missing means false)
+//   - workoutType, workoutOther: optional strings
+//   - sleepMinutes: optional duration under the wake-up date
+//   - updatedAt: server timestamp for incremental Pi sync
 //
-// Collection: settings
+// Collection: tasks
+// Document ID: UUID
+// Fields: title, completed, and optional dueDate (YYYY-MM-DD)
+//
+//// Collection: settings
 // Document ID: app
 // Fields:
 //   - look: string ("month" | "habits")
 //   - darkMode: bool
 //   - displayOn: bool
+//   - displayOnUntil: optional UTC timestamp string for a temporary wake
 //   - defaultWindows: list of maps {start, end, action}
 //   - dayOverrides: map of date -> {mode, windows?}
 //
@@ -39,33 +44,63 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isValidHabitDay(data) {
-      return data.keys().hasOnly(['workout', 'read', 'drink', 'smoke'])
-        && data.workout is bool
-        && data.read is bool
-        && data.drink is bool
-        && data.smoke is bool;
+    function isDate(value) {
+      return value is string && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
     }
 
-    function isValidWindow(window) {
-      return window.keys().hasOnly(['start', 'end', 'action'])
-        && window.start is string
-        && window.start.size() == 5
-        && window.end is string
-        && window.end.size() == 5
-        && window.action in ['off', 'dim'];
+    function isReachedEasternDay(day) {
+      let parts = day.split('-');
+      let year = request.time.year();
+      // US daylight time starts on the second Sunday in March and ends on the first in November.
+      let march = timestamp.date(year, 3, 14);
+      let november = timestamp.date(year, 11, 7);
+      let start = march - duration.value(march.dayOfWeek() % 7, 'd') + duration.value(7, 'h');
+      let end = november - duration.value(november.dayOfWeek() % 7, 'd') + duration.value(6, 'h');
+      let offset = request.time >= start && request.time < end ? 4 : 5;
+      let today = (request.time - duration.value(offset, 'h')).date();
+      let requested = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
+      return requested <= today && requested.month() == int(parts[1]) && requested.day() == int(parts[2]);
+    }
+
+    function isValidHabitDay(data) {
+      return data.keys().hasOnly([
+          'workout', 'read', 'drink', 'smoke', 'noSpend', 'workoutType', 'workoutOther',
+          'sleepMinutes', 'updatedAt'
+        ])
+        && data.get('workout', false) is bool
+        && data.get('read', false) is bool
+        && data.get('drink', false) is bool
+        && data.get('smoke', false) is bool
+        && data.get('noSpend', false) is bool
+        && (data.get('workoutType', null) == null
+          || (data.get('workout', false)
+            && data.workoutType in ['upper_pull', 'upper_push', 'lower', 'run', 'other']))
+        && (data.get('workoutOther', null) == null
+          || (data.get('workoutType', null) == 'other'
+            && data.workoutOther is string && data.workoutOther.size() <= 120))
+        && (data.get('sleepMinutes', null) == null
+          || (data.sleepMinutes is int && data.sleepMinutes >= 1 && data.sleepMinutes <= 1440))
+        && data.get('updatedAt', request.time) is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasOnly(['title', 'completed', 'dueDate'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.completed is bool
+        && (data.get('dueDate', null) == null || isDate(data.dueDate));
     }
 
     function isValidSettings(data) {
-      return data.keys().hasOnly(['look', 'darkMode', 'displayOn', 'defaultWindows', 'dayOverrides'])
-        && data.look in ['month', 'habits']
-        && data.darkMode is bool
-        && data.displayOn is bool
-        && data.defaultWindows is list
-        && data.defaultWindows.size() > 0
-        && data.defaultWindows.size() <= 8
-        && data.dayOverrides is map
-        && data.dayOverrides.size() <= 400;
+      return data.keys().hasOnly([
+          'look', 'darkMode', 'displayOn', 'displayOnUntil', 'defaultWindows', 'dayOverrides'
+        ])
+        && data.get('look', 'month') in ['month', 'habits']
+        && data.get('darkMode', true) is bool
+        && data.get('displayOn', true) is bool
+        && data.get('displayOnUntil', '') is string && data.get('displayOnUntil', '').size() <= 40
+        && (!('defaultWindows' in data)
+          || (data.defaultWindows is list && data.defaultWindows.size() > 0 && data.defaultWindows.size() <= 8))
+        && data.get('dayOverrides', {}) is map && data.get('dayOverrides', {}).size() <= 400;
     }
 
     function isValidCalendar(data) {
@@ -78,11 +113,19 @@ service cloud.firestore {
     }
 
     match /habitDays/{day} {
-      allow read: if isSignedIn() && day.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn()
-        && day.matches('^\\d{4}-\\d{2}-\\d{2}$')
-        && isValidHabitDay(request.resource.data);
+        && isDate(day) && isReachedEasternDay(day)
+        && isValidHabitDay(request.resource.data)
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time);
       allow delete: if false;
+    }
+
+    match /tasks/{task} {
+      allow read, delete: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && task.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+        && isValidTask(request.resource.data);
     }
 
     match /settings/app {

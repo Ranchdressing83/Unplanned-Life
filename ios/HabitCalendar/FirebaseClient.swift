@@ -39,26 +39,46 @@ final class FirebaseClient {
         for doc in docs {
             let name = (doc["name"] as? String)?.split(separator: "/").last.map(String.init) ?? ""
             let fields = decodeFields(doc["fields"] as? [String: Any] ?? [:])
-            var marks = HabitMarks()
-            marks.workout = fields["workout"] as? Bool ?? false
-            marks.read = fields["read"] as? Bool ?? false
-            marks.drink = fields["drink"] as? Bool ?? false
-            marks.smoke = fields["smoke"] as? Bool ?? false
-            days[name] = marks
+            if EasternTime.date(name) != nil {
+                days[name] = HabitMarks(fields: fields)
+            }
         }
         return days
     }
 
-    func saveHabitDay(_ day: String, marks: HabitMarks) async throws {
-        let body: [String: Any] = [
-            "fields": [
-                "workout": ["booleanValue": marks.workout],
-                "read": ["booleanValue": marks.read],
-                "drink": ["booleanValue": marks.drink],
-                "smoke": ["booleanValue": marks.smoke],
-            ]
-        ]
-        try await patch("habitDays/\(day)", body: body)
+    func saveDay(_ day: String, changes: [String: Any]) async throws {
+        let url = documentsURL(":commit", documentOperation: true)
+        let name = "projects/\(config.projectId)/databases/(default)/documents/habitDays/\(day)"
+        let writes: [[String: Any]] = [[
+            "update": ["name": name, "fields": changes.mapValues(encodeScalar)],
+            "updateMask": ["fieldPaths": Array(changes.keys)],
+            "updateTransforms": [["fieldPath": "updatedAt", "setToServerValue": "REQUEST_TIME"]],
+        ]]
+        let body = try JSONSerialization.data(withJSONObject: ["writes": writes])
+        let (data, response) = try await authorized(url, method: "POST", body: body)
+        try Self.throwIfNeeded(response, data)
+    }
+
+    func loadTasks() async throws -> [TodoItem] {
+        try await listDocuments("tasks").compactMap { doc in
+            guard let id = (doc["name"] as? String)?.split(separator: "/").last,
+                  let raw = doc["fields"] as? [String: Any] else { return nil }
+            let fields = decodeFields(raw)
+            guard let title = fields["title"] as? String,
+                  let completed = fields["completed"] as? Bool else { return nil }
+            return TodoItem(id: String(id), title: title, dueDate: fields["dueDate"] as? String, completed: completed)
+        }
+    }
+
+    func saveTask(_ id: String, changes: [String: Any]) async throws {
+        try await patch("tasks/\(id)", body: ["fields": changes.mapValues(encodeScalar)], mask: Array(changes.keys))
+    }
+
+    func deleteTask(_ id: String) async throws {
+        let (data, response) = try await authorized(documentsURL("tasks/\(id)"), method: "DELETE")
+        if (response as? HTTPURLResponse)?.statusCode != 404 {
+            try Self.throwIfNeeded(response, data)
+        }
     }
 
     func loadSettings() async throws -> DisplaySettings {
@@ -70,6 +90,7 @@ final class FirebaseClient {
         settings.look = fields["look"] as? String ?? "month"
         settings.darkMode = fields["darkMode"] as? Bool ?? true
         settings.displayOn = fields["displayOn"] as? Bool ?? true
+        settings.displayOnUntil = fields["displayOnUntil"] as? String
         if let windows = fields["defaultWindows"] as? [[String: Any]] {
             settings.defaultWindows = windows.map {
                 DisplayWindow(
@@ -100,28 +121,29 @@ final class FirebaseClient {
         return settings
     }
 
-    func saveSettings(_ settings: DisplaySettings) async throws {
-        let windows = settings.defaultWindows.map {
-            ["start": $0.start, "end": $0.end, "action": $0.action]
-        }
+    func saveAppearance(_ settings: DisplaySettings) async throws {
+        let fields = ["look": encodeScalar(settings.look), "darkMode": encodeScalar(settings.darkMode)]
+        try await patch("settings/app", body: ["fields": fields], mask: Array(fields.keys))
+    }
+
+    func saveDisplayPower(on: Bool, until: String) async throws {
+        let fields = ["displayOn": encodeScalar(on), "displayOnUntil": encodeScalar(until)]
+        try await patch("settings/app", body: ["fields": fields], mask: Array(fields.keys))
+    }
+
+    func saveHours(day: String, override: DayOverride?) async throws {
         var overrides: [String: Any] = [:]
-        for (day, item) in settings.dayOverrides {
-            var value: [String: Any] = ["mode": item.mode]
-            if let list = item.windows {
-                value["windows"] = list.map { ["start": $0.start, "end": $0.end, "action": $0.action] }
+        if let override {
+            var value: [String: Any] = ["mode": override.mode]
+            if let windows = override.windows {
+                value["windows"] = windows.map { ["start": $0.start, "end": $0.end, "action": $0.action] }
             }
             overrides[day] = value
         }
-        let body: [String: Any] = [
-            "fields": [
-                "look": ["stringValue": settings.look],
-                "darkMode": ["booleanValue": settings.darkMode],
-                "displayOn": ["booleanValue": settings.displayOn],
-                "defaultWindows": encodeArray(windows),
-                "dayOverrides": encodeMap(overrides),
-            ]
-        ]
-        try await patch("settings/app", body: body)
+        try await patch(
+            "settings/app", body: ["fields": ["dayOverrides": encodeMap(overrides)]],
+            mask: ["dayOverrides.`\(day)`"]
+        )
     }
 
     func loadCalendar() async throws -> [CalendarEvent] {
@@ -131,8 +153,9 @@ final class FirebaseClient {
         return (try? JSONDecoder().decode([CalendarEvent].self, from: data)) ?? []
     }
 
-    private func documentsURL(_ path: String) -> URL {
-        URL(string: "https://firestore.googleapis.com/v1/projects/\(config.projectId)/databases/(default)/documents/\(path)")!
+    private func documentsURL(_ path: String, documentOperation: Bool = false) -> URL {
+        let root = "https://firestore.googleapis.com/v1/projects/\(config.projectId)/databases/(default)/documents"
+        return URL(string: root + (documentOperation ? path : "/" + path))!
     }
 
     private func authorized(_ url: URL, method: String, body: Data? = nil) async throws -> (Data, URLResponse) {
@@ -190,9 +213,11 @@ final class FirebaseClient {
         return try JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
-    private func patch(_ path: String, body: [String: Any]) async throws {
+    private func patch(_ path: String, body: [String: Any], mask: [String]) async throws {
+        var components = URLComponents(url: documentsURL(path), resolvingAgainstBaseURL: false)!
+        components.queryItems = mask.map { URLQueryItem(name: "updateMask.fieldPaths", value: $0) }
         let payload = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await authorized(documentsURL(path), method: "PATCH", body: payload)
+        let (data, response) = try await authorized(components.url!, method: "PATCH", body: payload)
         try Self.throwIfNeeded(response, data)
     }
 
@@ -208,7 +233,7 @@ final class FirebaseClient {
         guard let field = raw as? [String: Any] else { return raw }
         if let value = field["booleanValue"] { return value }
         if let value = field["stringValue"] { return value }
-        if let value = field["integerValue"] { return value }
+        if let value = field["integerValue"] as? String, let integer = Int(value) { return integer }
         if let array = field["arrayValue"] as? [String: Any] {
             let values = array["values"] as? [Any] ?? []
             return values.map(decodeValue)
@@ -217,6 +242,13 @@ final class FirebaseClient {
             return decodeFields(map["fields"] as? [String: Any] ?? [:])
         }
         return NSNull()
+    }
+
+    private func encodeScalar(_ value: Any) -> [String: Any] {
+        if let value = value as? Bool { return ["booleanValue": value] }
+        if let value = value as? Int { return ["integerValue": String(value)] }
+        if let value = value as? String { return ["stringValue": value] }
+        return ["nullValue": NSNull()]
     }
 
     private func encodeArray(_ items: [[String: String]]) -> [String: Any] {

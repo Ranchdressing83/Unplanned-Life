@@ -5,6 +5,7 @@
   "listen_host": "0.0.0.0",
   "listen_port": 5000,
   "apply_display_power": false,
+  "display_output": "HDMI-A-1",
   "firebase": {
     "project_id": "YOUR_FIREBASE_PROJECT_ID",
     "api_key": "YOUR_FIREBASE_WEB_API_KEY",

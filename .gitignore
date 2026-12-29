@@ -1,18 +1,22 @@
 # Secrets and local config — never commit
-# Private copies live only in these ignored files:
-#   ios/HabitCalendar/FirebaseConfig.plist
-#   pi/settings.local.json
-#   ~/.config/unplanned-life/settings.json on the Pi
+# The Pi's ~/.config/unplanned-life/settings.json lives outside the repository.
+/.secrets/
 **/settings.json
 **/settings.local.json
 **/settings.demo.json
 **/*service-account*.json
-**/firebase-service-account.json
+**/*service_account*.json
+**/*serviceAccount*.json
+**/*firebase-adminsdk*.json
 **/FirebaseConfig.plist
 **/GoogleService-Info.plist
 **/google-services.json
 .env
 .env.*
+
+# Private calendar exports
+*.ics
+!/sample/demo.ics
 
 # Local caches and runtime data
 pi/data/
@@ -23,6 +27,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+**/.venv/
 
 # Xcode / macOS
 ios/**/xcuserdata/

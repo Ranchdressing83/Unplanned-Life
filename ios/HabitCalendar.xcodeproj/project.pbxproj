@@ -10,9 +10,22 @@
 		A11CE0010000000000000001 /* HabitCalendar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HabitCalendar.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A11CE0010000000000000010 /* Exceptions for "HabitCalendar" folder in "HabitCalendar" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A11CE0010000000000000006 /* HabitCalendar */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A11CE0010000000000000002 /* HabitCalendar */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A11CE0010000000000000010 /* Exceptions for "HabitCalendar" folder in "HabitCalendar" target */,
+			);
 			path = HabitCalendar;
 			sourceTree = "<group>";
 		};
@@ -161,6 +174,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2XNCJQRWP2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HabitCalendar/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -182,6 +196,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 2XNCJQRWP2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = HabitCalendar/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

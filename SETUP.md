@@ -7,8 +7,8 @@ Never commit these files:
 - `ios/HabitCalendar/FirebaseConfig.plist`
 - `pi/settings.local.json`
 - `~/.config/unplanned-life/settings.json` on the Pi
-- any Firebase service account JSON
-- the Outlook ICS URL
+- Firebase service account JSON. Keep any local copy with a custom filename in the ignored `.secrets/` directory.
+- the Outlook ICS URL. Keep it in private Pi settings. Calendar exports are ignored apart from the bundled demo.
 
 The Firebase project ID is `unplanned-life-cal`. Stay on the free Spark plan. Do not turn on Blaze.
 
@@ -74,13 +74,12 @@ cp pi/settings.example.json pi/settings.local.json
 
 That laptop file is optional. The Pi itself uses `~/.config/unplanned-life/settings.json`.
 
-Confirm git will ignore the private files:
+Check the ignore rules for the private files:
 
 ```bash
-git status
+git check-ignore -v ios/HabitCalendar/FirebaseConfig.plist pi/settings.local.json
 ```
 
-`FirebaseConfig.plist` and `settings.local.json` should not appear as files to commit.
 
 ## 4. Open and install the iPhone app
 
@@ -162,11 +161,11 @@ Before every commit, run `git status` and make sure no private file is listed.
 
 ## 7. Check that it works
 
-- Pi glance: current month, Eastern Time, Outlook event details, habit X marks, streaks, month counts, year counts
-- Phone or home Wi-Fi dashboard at `http://raspberrypi.local:5000/dashboard`: check and uncheck Workout, Read, Drink, and Smoke
-- Display on and off
-- Today's hours, including keep-on for a work-from-home day
-- Default off hours: midnight–7am and 10am–6pm Eastern
+1. If the Pi and phone use Firebase, deploy only the Firestore rules for this release with `firebase deploy --only firestore:rules --project unplanned-life-cal`.
+2. Confirm the Pi shows the Eastern calendar, habit counts, and Manhattan precipitation and East Broadway arrival tiles. An unavailable tile means the corresponding feed could not supply current data.
+3. In the app, add a task due today and an overdue task. Confirm both appear on the wall. Complete, reopen, edit, and delete them. Open the monthly habit overview and change yesterday’s marks. Confirm the counts and streaks update. Add a sleep entry under yesterday’s wake-up date and check the history and average.
+4. With `apply_display_power` enabled and the monitor visible, select **Turn On for One Hour** in app **Settings**. Confirm the wall content appears. Select **Turn Off** and confirm the monitor blanks or goes into standby. Check `http://<pi-hostname>:5000/health` from another device while the monitor is off to verify the Pi is still serving. Select **Turn On for One Hour** again and verify the wall content returns.
+5. Select **Follow Schedule**. The default off windows are midnight–7 a.m. and 10 a.m.–6 p.m. Eastern. If the monitor does not respond, check the hardware status in the app’s home Wi-Fi mode. On Wayland, use `wlr-randr` in the Pi desktop session to confirm the configured `display_output` matches the connected monitor.
 
 ## 8. If you clone again later
 

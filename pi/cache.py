@@ -6,7 +6,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-from config import HABITS
 from habits import empty_day, normalize_day
 
 
@@ -39,69 +38,58 @@ class Cache:
                 """
             )
 
+            columns = {column["name"] for column in conn.execute("PRAGMA table_info(habit_days)")}
+            for name, definition in (
+                ("noSpend", "INTEGER NOT NULL DEFAULT 0"),
+                ("workoutType", "TEXT"),
+                ("workoutOther", "TEXT"),
+                ("sleepMinutes", "INTEGER"),
+            ):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE habit_days ADD COLUMN {name} {definition}")
+
     def get_day(self, day: str) -> dict:
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM habit_days WHERE date = ?", (day,)
-            ).fetchone()
-        if not row:
-            return empty_day()
-        return {habit: bool(row[habit]) for habit in HABITS}
+            row = conn.execute("SELECT * FROM habit_days WHERE date = ?", (day,)).fetchone()
+        return normalize_day(dict(row)) if row else empty_day()
+
+    def update_day(self, day: str, changes: dict) -> dict:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM habit_days WHERE date = ?", (day,)).fetchone()
+            marks = normalize_day({**(dict(row) if row else {}), **changes})
+            self._write_day(conn, day, marks)
+        return marks
 
     def set_habit(self, day: str, habit: str, done: bool) -> dict:
-        if habit not in HABITS:
+        if habit not in empty_day():
             raise ValueError(f"unknown habit: {habit}")
-        current = self.get_day(day)
-        current[habit] = bool(done)
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO habit_days (date, workout, read, drink, smoke)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(date) DO UPDATE SET
-                    workout = excluded.workout,
-                    read = excluded.read,
-                    drink = excluded.drink,
-                    smoke = excluded.smoke
-                """,
-                (
-                    day,
-                    int(current["workout"]),
-                    int(current["read"]),
-                    int(current["drink"]),
-                    int(current["smoke"]),
-                ),
-            )
-        return current
+        return self.update_day(day, {habit: done})
 
-    def replace_day(self, day: str, marks: dict) -> None:
-        marks = normalize_day(marks)
+    def replace_days(self, days: dict[str, dict]) -> None:
         with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO habit_days (date, workout, read, drink, smoke)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(date) DO UPDATE SET
-                    workout = excluded.workout,
-                    read = excluded.read,
-                    drink = excluded.drink,
-                    smoke = excluded.smoke
-                """,
-                (
-                    day,
-                    int(marks["workout"]),
-                    int(marks["read"]),
-                    int(marks["drink"]),
-                    int(marks["smoke"]),
-                ),
-            )
+            for day, marks in days.items():
+                self._write_day(conn, day, normalize_day(marks))
+
+    def _write_day(self, conn: sqlite3.Connection, day: str, marks: dict) -> None:
+        conn.execute(
+            """
+            INSERT INTO habit_days
+                (date, workout, read, drink, smoke, noSpend, workoutType, workoutOther, sleepMinutes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                workout = excluded.workout, read = excluded.read, drink = excluded.drink,
+                smoke = excluded.smoke, noSpend = excluded.noSpend, workoutType = excluded.workoutType,
+                workoutOther = excluded.workoutOther, sleepMinutes = excluded.sleepMinutes
+            """,
+            (day, marks["workout"], marks["read"], marks["drink"], marks["smoke"],
+             marks["noSpend"], marks.get("workoutType"), marks.get("workoutOther"), marks.get("sleepMinutes")),
+        )
 
     def all_days(self) -> dict[str, dict]:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM habit_days").fetchall()
-        return {
-            row["date"]: {habit: bool(row[habit]) for habit in HABITS} for row in rows
-        }
+        return {row["date"]: normalize_day(dict(row)) for row in rows}
 
     def get_json(self, key: str, default=None):
         with self._connect() as conn:

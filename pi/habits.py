@@ -1,27 +1,39 @@
-"""Habit marks, streaks, and month/year counts. Eastern calendar dates."""
-
-from __future__ import annotations
+"""Habit marks, streaks, and month/year counts on Eastern calendar dates."""
 
 from datetime import date, timedelta
 
 from config import HABITS
 
+WORKOUT_TYPES = ("upper_pull", "upper_push", "lower", "run", "other")
+
 
 def empty_day() -> dict:
-    return {habit: False for habit in HABITS}
+    return dict.fromkeys(HABITS, False)
 
 
 def normalize_day(raw: dict | None) -> dict:
-    day = empty_day()
-    if not raw:
-        return day
-    for habit in HABITS:
-        day[habit] = bool(raw.get(habit))
+    raw = raw or {}
+    day = {habit: bool(raw.get(habit)) for habit in HABITS}
+    if day["workout"] and raw.get("workoutType") in WORKOUT_TYPES:
+        day["workoutType"] = raw["workoutType"]
+        if day["workoutType"] == "other" and raw.get("workoutOther"):
+            day["workoutOther"] = raw["workoutOther"]
+    if isinstance(raw.get("sleepMinutes"), int) and 0 < raw["sleepMinutes"] <= 1440:
+        day["sleepMinutes"] = raw["sleepMinutes"]
+    return day
+
+
+def canonical_date(value) -> date:
+    if not isinstance(value, str):
+        raise ValueError("Use a date in YYYY-MM-DD format")
+    day = date.fromisoformat(value)
+    if day.isoformat() != value:
+        raise ValueError("Use a date in YYYY-MM-DD format")
     return day
 
 
 def current_streak(done_dates: set[date], today: date) -> int:
-    """Consecutive done days ending today, or yesterday if today is not done."""
+    """Consecutive done days ending today, or yesterday if today is still open."""
     cursor = today if today in done_dates else today - timedelta(days=1)
     streak = 0
     while cursor in done_dates:
@@ -39,13 +51,17 @@ def year_count(done_dates: set[date], today: date) -> int:
 
 
 def summarize(days: dict[str, dict], today: date) -> dict:
+    dated = {}
+    for key, marks in days.items():
+        try:
+            day = canonical_date(key)
+        except ValueError:
+            continue
+        if day <= today:
+            dated[day] = marks
     summary = {}
     for habit in HABITS:
-        done = {
-            date.fromisoformat(key)
-            for key, marks in days.items()
-            if marks.get(habit)
-        }
+        done = {day for day, marks in dated.items() if marks.get(habit)}
         summary[habit] = {
             "streak": current_streak(done, today),
             "month": month_count(done, today),

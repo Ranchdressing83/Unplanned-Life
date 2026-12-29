@@ -17,15 +17,37 @@ body.glance { overflow: hidden; }
 }
 .screen-dim { background: rgba(0,0,0,0.7); }
 .wrap { padding: 12px 16px; height: 100%; display: flex; flex-direction: column; gap: 10px; }
-header.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.forecast { margin-top: 4px; font-size: 16px; }
+.subway { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: var(--panel); }
+.train-bullet {
+  flex: 0 0 1.8em; height: 1.8em; border-radius: 50%; display: grid; place-items: center;
+  background: #a9460b; color: white; font-weight: bold; font-size: 20px;
+}
+.arrivals { font-size: 17px; margin-top: 3px; }
+.wall-content { display: grid; min-height: 0; flex: 1; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.wall-content.with-tasks { grid-template-columns: minmax(0, 1fr) minmax(150px, 22%); }
+.wall-calendar { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.wall-tasks { background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.wall-tasks h2 { margin: 0 0 4px; font-size: 17px; }
+.wall-tasks ul { margin: 0; padding-left: 17px; }
+.wall-tasks li { line-height: 1.2; padding: 4px 0; overflow-wrap: anywhere; max-height: 42px; overflow: hidden; }
+.task-page { margin-top: auto; }
 h1 { margin: 0; font-size: 28px; }
 .muted { color: var(--muted); font-size: 14px; }
 .habits { display: flex; gap: 16px; flex-wrap: wrap; }
 .habit { background: var(--panel); padding: 8px 10px; min-width: 140px; }
 .habit strong { display: block; }
-.month { width: 100%; border-collapse: collapse; flex: 1; table-layout: fixed; }
-.month th, .month td { border: 1px solid var(--line); vertical-align: top; padding: 4px; }
-.month td { height: 12vh; overflow: hidden; }
+.month {
+  width: 100%; min-height: 0; flex: 1; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  border-top: 1px solid var(--line); border-left: 1px solid var(--line);
+}
+.month tbody { display: grid; grid-auto-rows: minmax(0, 1fr); }
+.month tr { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 0; }
+.month th, .month td {
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  padding: 4px; overflow: hidden; overflow-wrap: anywhere;
+}
 .month td.out { color: #555; }
 .month td.today { background: var(--today); }
 .daynum { font-weight: bold; }

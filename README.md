@@ -1,10 +1,10 @@
 # Unplanned Life
 
-Personal habit tracker and current-month calendar. The phone controls habits and settings. The Raspberry Pi screen is a dark glance calendar.
+The iPhone app manages tasks, habits, sleep, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks due today or overdue, Manhattan’s daily precipitation forecast, and the next two uptown F arrivals at East Broadway.
 
 Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, and later edits: [SETUP.md](SETUP.md).
 
-Time zone is Eastern (`America/New_York`). Habits are Workout, Read, Drink, and Smoke. A checked Smoke box means smoked that day.
+Time zone is Eastern (`America/New_York`). Habits are Workout, Read, Drink, Smoke, and No Spend Day. A checked Smoke box means smoked that day. Check No Spend Day using your own definition. Edit past marks from **Habits → Monthly Habit Overview**. Log optional workout details after checking Workout. Sleep entries use the wake-up date, and the seven-day average uses the nights with entries.
 
 ## What is in this repo
 
@@ -40,7 +40,7 @@ Still needed on your side:
 
 1. In the Firebase console, create one Email/Password user for yourself. Then disable new sign-ups.
 2. Copy the project ID and web API key into the Pi private settings and into `ios/HabitCalendar/FirebaseConfig.plist`. Do not commit those files.
-3. Rules are already deployed. To redeploy later: `npx -y firebase-tools@latest deploy --only firestore,auth --project unplanned-life-cal`
+3. Deploy the updated rules before using this release with Firebase. Run `firebase deploy --only firestore:rules --project unplanned-life-cal`.
 
 The Pi can sign in with the same email/password stored only in the private Pi settings, or with a service account JSON stored next to that file.
 
@@ -84,11 +84,13 @@ Do not put a Wi-Fi name, password, or IP address in the app.
 3. Select your team, plug in the phone, install with developer mode.
 4. Sign in with Firebase, or connect on home Wi-Fi with the dashboard password.
 
-The phone was not connected during this build.
-
 ## Display hours
 
-Default off windows, Eastern: midnight–7am and 10am–6pm. Edit today from the phone or the home Wi-Fi dashboard. Display on/off is a separate control.
+Default off windows in Eastern time are midnight–7 a.m. and 10 a.m.–6 p.m. Change today’s hours from the app or home Wi-Fi dashboard.
+
+In the app, open **Settings → Display Power**. **Turn Off** holds the screen off until you change the power setting. **Turn On for One Hour** wakes the screen even during an off window, then the schedule resumes. **Follow Schedule** restores scheduled control immediately. The Pi server and its data refreshes continue while the screen is off.
+
+Set `apply_display_power` to `true` on the Pi for hardware control. On Wayland, set `display_output` to the monitor’s output name if it differs from the default `HDMI-A-1`. Run `wlr-randr` from the Pi desktop to list the outputs. See [the monitor verification steps](SETUP.md#7-check-that-it-works).
 
 ## Tests
 

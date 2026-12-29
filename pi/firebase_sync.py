@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import requests
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 
-from config import HABITS, firebase_configured
+from config import firebase_configured
 from display_power import default_display_settings, normalize_settings
 from habits import normalize_day
 
@@ -78,6 +79,8 @@ class FirebaseSync:
         self.fb = settings.get("firebase") or {}
         self._token = None
         self._refresh = None
+        self._signin_blocked_until = 0.0
+        self._signin_error = ""
         self.enabled = firebase_configured(settings)
 
     def _base(self) -> str:
@@ -105,6 +108,9 @@ class FirebaseSync:
         return self._token
 
     def _sign_in(self) -> None:
+        now = time.time()
+        if now < self._signin_blocked_until:
+            raise RuntimeError(self._signin_error or "Firebase sign-in paused")
         response = requests.post(
             IDENTITY,
             params={"key": self.fb["api_key"]},
@@ -115,10 +121,24 @@ class FirebaseSync:
             },
             timeout=20,
         )
-        response.raise_for_status()
+        if not response.ok:
+            message = "Firebase sign-in failed"
+            try:
+                detail = (response.json().get("error") or {}).get("message") or ""
+            except ValueError:
+                detail = ""
+            if detail:
+                message = f"Firebase sign-in failed: {detail}"
+            wait = 15 * 60 if "TOO_MANY_ATTEMPTS" in detail else 120
+            self._signin_blocked_until = now + wait
+            self._signin_error = message
+            self._token = None
+            raise RuntimeError(message)
         payload = response.json()
         self._token = payload["idToken"]
         self._refresh = payload.get("refreshToken")
+        self._signin_blocked_until = 0.0
+        self._signin_error = ""
 
     def refresh_token(self) -> None:
         if not self._refresh or not self.fb.get("api_key"):
@@ -148,36 +168,84 @@ class FirebaseSync:
             )
         return response
 
-    def pull_habits(self) -> dict[str, dict]:
-        url = f"{self._base()}/habitDays"
-        days = {}
+    def _collection(self, collection: str) -> dict[str, dict]:
+        docs = {}
         page_token = None
         while True:
             params = {"pageSize": 300}
             if page_token:
                 params["pageToken"] = page_token
-            response = self._request("GET", url, params=params)
+            response = self._request("GET", f"{self._base()}/{collection}", params=params)
             if response.status_code == 404:
-                return days
+                return docs
             response.raise_for_status()
             payload = response.json()
             for doc in payload.get("documents") or []:
-                name = doc.get("name", "")
-                day = name.rsplit("/", 1)[-1]
-                data = decode_document(doc)
-                days[day] = normalize_day(data)
+                docs[doc["name"].rsplit("/", 1)[-1]] = decode_document(doc)
             page_token = payload.get("nextPageToken")
             if not page_token:
-                break
-        return days
+                return docs
 
-    def push_habit_day(self, day: str, marks: dict) -> None:
-        marks = normalize_day(marks)
-        url = f"{self._base()}/habitDays/{day}"
-        body = encode_document(marks)
-        mask = "&".join(f"updateMask.fieldPaths={habit}" for habit in HABITS)
-        response = self._request("PATCH", f"{url}?{mask}", json=body)
+    def _query(self, collection: str, field_filter: dict | None = None) -> list[dict]:
+        query = {"from": [{"collectionId": collection}]}
+        if field_filter:
+            query["where"] = {"fieldFilter": field_filter}
+        response = self._request("POST", f"{self._base()}:runQuery", json={"structuredQuery": query})
         response.raise_for_status()
+        return response.json()
+
+    def pull_habits(self, since: str | None) -> tuple[dict[str, dict], str]:
+        field_filter = None
+        if since:
+            field_filter = {"field": {"fieldPath": "updatedAt"}, "op": "GREATER_THAN",
+                            "value": {"timestampValue": since}}
+        results = self._query("habitDays", field_filter)
+        days = {}
+        for row in results:
+            if doc := row.get("document"):
+                day = doc["name"].rsplit("/", 1)[-1]
+                days[day] = normalize_day(decode_document(doc))
+        # The earliest result's read time is safe even if the query spans multiple read times.
+        return days, next(row["readTime"] for row in results if row.get("readTime"))
+
+    def push_day_changes(self, day: str, changes: dict) -> dict:
+        url = f"{self._base()}/habitDays/{day}"
+        update = encode_document(changes)
+        update["name"] = url.split("/v1/", 1)[1]
+        writes = [{
+            "update": update,
+            "updateMask": {"fieldPaths": list(changes)},
+            "updateTransforms": [{"fieldPath": "updatedAt", "setToServerValue": "REQUEST_TIME"}],
+        }]
+        response = self._request("POST", f"{self._base()}:commit", json={"writes": writes})
+        response.raise_for_status()
+        response = self._request("GET", url)
+        response.raise_for_status()
+        return normalize_day(decode_document(response.json()))
+
+    def pull_tasks(self, open_only: bool = False) -> dict[str, dict]:
+        if not open_only:
+            return self._collection("tasks")
+        rows = self._query("tasks", {"field": {"fieldPath": "completed"},
+                                    "op": "EQUAL", "value": {"booleanValue": False}})
+        return {
+            doc["name"].rsplit("/", 1)[-1]: decode_document(doc)
+            for row in rows if (doc := row.get("document"))
+        }
+
+    def save_task(self, task_id: str, changes: dict) -> dict:
+        response = self._request(
+            "PATCH", f"{self._base()}/tasks/{task_id}",
+            params=[("updateMask.fieldPaths", key) for key in changes],
+            json=encode_document(changes),
+        )
+        response.raise_for_status()
+        return decode_document(response.json())
+
+    def delete_task(self, task_id: str) -> None:
+        response = self._request("DELETE", f"{self._base()}/tasks/{task_id}")
+        if response.status_code != 404:
+            response.raise_for_status()
 
     def pull_settings(self) -> dict:
         url = f"{self._base()}/settings/app"
@@ -187,19 +255,14 @@ class FirebaseSync:
         response.raise_for_status()
         return normalize_settings(decode_document(response.json()))
 
-    def push_settings(self, settings: dict) -> None:
+    def push_settings(self, settings: dict, fields: list[str] | None = None) -> None:
         settings = normalize_settings(settings)
         url = f"{self._base()}/settings/app"
-        body = encode_document(
-            {
-                "look": settings["look"],
-                "darkMode": settings["darkMode"],
-                "displayOn": settings["displayOn"],
-                "defaultWindows": settings["defaultWindows"],
-                "dayOverrides": settings["dayOverrides"],
-            }
+        body = encode_document({field: settings[field] for field in (fields or settings)})
+        response = self._request(
+            "PATCH", url, params=[("updateMask.fieldPaths", field) for field in fields] if fields else None,
+            json=body,
         )
-        response = self._request("PATCH", url, json=body)
         response.raise_for_status()
 
     def push_calendar_snapshot(self, snapshot: dict) -> None:

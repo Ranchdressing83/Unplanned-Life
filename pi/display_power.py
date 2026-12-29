@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+from pathlib import Path
 from datetime import datetime
 
 
@@ -32,6 +34,7 @@ def default_display_settings() -> dict:
         "look": "month",
         "darkMode": True,
         "displayOn": True,
+        "displayOnUntil": "",
         "defaultWindows": [
             {"start": "00:00", "end": "07:00", "action": "off"},
             {"start": "10:00", "end": "18:00", "action": "off"},
@@ -50,6 +53,8 @@ def normalize_settings(raw: dict | None) -> dict:
         settings["darkMode"] = bool(raw["darkMode"])
     if "displayOn" in raw:
         settings["displayOn"] = bool(raw["displayOn"])
+    if isinstance(raw.get("displayOnUntil"), str):
+        settings["displayOnUntil"] = raw["displayOnUntil"]
     if isinstance(raw.get("defaultWindows"), list) and raw["defaultWindows"]:
         settings["defaultWindows"] = raw["defaultWindows"]
     if isinstance(raw.get("dayOverrides"), dict):
@@ -61,6 +66,14 @@ def screen_state(now: datetime, settings: dict) -> str:
     settings = normalize_settings(settings)
     if not settings["displayOn"]:
         return "off"
+    until = settings["displayOnUntil"]
+    if until:
+        try:
+            end = datetime.fromisoformat(until.replace("Z", "+00:00"))
+            if end.tzinfo is not None and now < end:
+                return "on"
+        except (ValueError, TypeError):
+            pass
     day_key = now.date().isoformat()
     override = settings["dayOverrides"].get(day_key) or {}
     mode = override.get("mode") or "default"
@@ -80,28 +93,29 @@ def screen_state(now: datetime, settings: dict) -> str:
     return "on"
 
 
-def apply_screen_state(state: str) -> None:
-    """Best-effort HDMI/backlight control on a Raspberry Pi."""
-    if state == "off":
-        _run(["vcgencmd", "display_power", "0"])
-        _run(["xset", "dpms", "force", "off"])
-        return
-    _run(["vcgencmd", "display_power", "1"])
-    _run(["xset", "dpms", "force", "on"])
-    if state == "dim":
-        _run(["xrandr", "--brightness", "0.3"])
-    else:
-        _run(["xrandr", "--brightness", "1"])
+def apply_screen_state(state: str, output: str = "HDMI-A-1") -> str | None:
+    """Return the control that accepted the request, or None if none worked."""
+    on = state != "off"
+    env = os.environ.copy()
+    runtime = Path(env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    sockets = sorted(path.name for path in runtime.glob("wayland-*") if path.is_socket())
+    if env.get("WAYLAND_DISPLAY") or sockets:
+        env.setdefault("WAYLAND_DISPLAY", sockets[0] if sockets else "wayland-0")
+        if _run(["wlr-randr", "--output", output, "--on" if on else "--off"], env) is not None:
+            return "Wayland"
+    env.setdefault("DISPLAY", ":0")
+    if _run(["xset", "dpms", "force", "on" if on else "off"], env) is not None:
+        return "X11 DPMS"
+    value = "1" if on else "0"
+    result = _run(["vcgencmd", "display_power", value], env)
+    if result is not None and f"display_power={value}" in result:
+        return "VideoCore"
+    return None
 
 
-def _run(command: list[str]) -> None:
+def _run(command: list[str], env: dict) -> str | None:
     try:
-        subprocess.run(
-            command,
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return
+        result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=5)
+        return result.stdout if result.returncode == 0 else None
+    except (subprocess.TimeoutExpired, OSError):
+        return None

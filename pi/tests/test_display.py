@@ -46,3 +46,29 @@ def test_custom_windows_for_one_day():
     assert screen_state(at(12), settings) == "on"
     assert screen_state(at(13, 30), settings) == "dim"
     assert screen_state(at(15), settings) == "on"
+
+
+def test_temporary_wake_resumes_existing_schedule():
+    from datetime import timedelta
+
+    settings = default_display_settings()
+    settings["displayOnUntil"] = (at(11) + timedelta(hours=1)).isoformat()
+    assert screen_state(at(11), settings) == "on"
+    assert screen_state(at(12), settings) == "off"
+    settings["displayOn"] = False
+    assert screen_state(at(11), settings) == "off"
+
+
+def test_wayland_command_switches_output_without_stopping_pi(monkeypatch):
+    import display_power
+
+    commands = []
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setattr(display_power, "_run", lambda command, env: commands.append(command) or "")
+
+    assert display_power.apply_screen_state("off", "HDMI-A-2") == "Wayland"
+    assert display_power.apply_screen_state("on", "HDMI-A-2") == "Wayland"
+    assert commands == [
+        ["wlr-randr", "--output", "HDMI-A-2", "--off"],
+        ["wlr-randr", "--output", "HDMI-A-2", "--on"],
+    ]

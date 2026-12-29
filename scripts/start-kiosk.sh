@@ -11,8 +11,10 @@ for _ in $(seq 1 60); do
 done
 
 export DISPLAY="${DISPLAY:-:0}"
+systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY 2>/dev/null || true
 xset s off || true
-xset -dpms || true
+xset dpms 0 0 0 || true
+xset +dpms || true
 xset s noblank || true
 
 BROWSER=""

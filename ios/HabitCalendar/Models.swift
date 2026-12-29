@@ -1,7 +1,7 @@
 import Foundation
 
 enum Habit: String, CaseIterable, Identifiable {
-    case workout, read, drink, smoke
+    case workout, read, drink, smoke, noSpend
 
     var id: String { rawValue }
 
@@ -11,33 +11,91 @@ enum Habit: String, CaseIterable, Identifiable {
         case .read: return "Read"
         case .drink: return "Drink"
         case .smoke: return "Smoke"
+        case .noSpend: return "No Spend Day"
         }
     }
 }
 
-struct HabitMarks: Codable {
-    var workout = false
-    var read = false
-    var drink = false
-    var smoke = false
+enum WorkoutType: String, CaseIterable, Identifiable {
+    case upperPull = "upper_pull"
+    case upperPush = "upper_push"
+    case lower, run, other
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .upperPull: return "Upper (pull)"
+        case .upperPush: return "Upper (push)"
+        case .lower: return "Lower"
+        case .run: return "Run"
+        case .other: return "Other"
+        }
+    }
+}
+
+struct HabitMarks {
+    private var marks: [Habit: Bool] = [:]
+    var workoutType: WorkoutType?
+    var workoutOther = ""
+    var sleepMinutes: Int?
+
+    init(fields: [String: Any] = [:]) {
+        for habit in Habit.allCases {
+            marks[habit] = fields[habit.rawValue] as? Bool
+        }
+        if value(for: .workout), let type = fields["workoutType"] as? String {
+            workoutType = WorkoutType(rawValue: type)
+            workoutOther = fields["workoutOther"] as? String ?? ""
+        }
+        sleepMinutes = fields["sleepMinutes"] as? Int
+    }
 
     func value(for habit: Habit) -> Bool {
-        switch habit {
-        case .workout: return workout
-        case .read: return read
-        case .drink: return drink
-        case .smoke: return smoke
-        }
+        marks[habit] ?? false
     }
 
     mutating func set(_ habit: Habit, _ done: Bool) {
-        switch habit {
-        case .workout: workout = done
-        case .read: read = done
-        case .drink: drink = done
-        case .smoke: smoke = done
+        marks[habit] = done
+        if habit == .workout && !done {
+            workoutType = nil
+            workoutOther = ""
         }
     }
+
+    var workoutLabel: String {
+        if workoutType == .other && !workoutOther.isEmpty { return workoutOther }
+        return workoutType?.label ?? "No type selected"
+    }
+}
+
+struct TodoItem: Identifiable, Codable {
+    var id: String
+    var title: String
+    var dueDate: String?
+    var completed: Bool
+}
+
+enum TaskGroup: String, CaseIterable, Identifiable {
+    case overdue = "Overdue"
+    case today = "Due Today"
+    case upcoming = "Upcoming"
+    case undated = "No Due Date"
+    case completed = "Completed"
+
+    var id: Self { self }
+
+    static func group(for task: TodoItem, today: String) -> Self {
+        if task.completed { return .completed }
+        guard let due = task.dueDate else { return .undated }
+        if due < today { return .overdue }
+        if due == today { return .today }
+        return .upcoming
+    }
+}
+
+enum DisplayPower: String {
+    case off, on, schedule
 }
 
 struct HabitSummary {
@@ -61,6 +119,7 @@ struct DisplaySettings: Codable {
     var look: String = "month"
     var darkMode: Bool = true
     var displayOn: Bool = true
+    var displayOnUntil: String?
     var defaultWindows: [DisplayWindow] = [
         DisplayWindow(start: "00:00", end: "07:00", action: "off"),
         DisplayWindow(start: "10:00", end: "18:00", action: "off"),
@@ -106,59 +165,70 @@ struct AppConfig {
 enum EasternTime {
     static let zone = TimeZone(identifier: "America/New_York") ?? .current
 
-    static var today: String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = zone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar
     }
 
-    static var monthLabel: String {
+    static var today: String { key(Date()) }
+    static var monthLabel: String { monthLabel(Date()) }
+
+    static func key(_ date: Date) -> String {
+        formatter("yyyy-MM-dd").string(from: date)
+    }
+
+    static func date(_ key: String) -> Date? {
+        let formatter = formatter("yyyy-MM-dd")
+        guard let date = formatter.date(from: key), formatter.string(from: date) == key else { return nil }
+        return date
+    }
+
+    static func monthLabel(_ date: Date) -> String {
+        formatter("MMMM yyyy").string(from: date)
+    }
+
+    static func dayLabel(_ key: String) -> String {
+        date(key).map { formatter("EEE, MMM d, yyyy").string(from: $0) } ?? key
+    }
+
+    private static func formatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
+        formatter.calendar = calendar
         formatter.timeZone = zone
-        formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: Date())
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = format
+        return formatter
     }
 }
 
 enum HabitMath {
     static func summarize(days: [String: HabitMarks], today: String) -> [Habit: HabitSummary] {
-        var result: [Habit: HabitSummary] = [:]
-        let todayDate = parse(today)
-        for habit in Habit.allCases {
-            let done = Set(days.compactMap { key, marks in marks.value(for: habit) ? parse(key) : nil })
-            result[habit] = HabitSummary(
-                streak: streak(done: done, today: todayDate),
-                month: done.filter { sameMonth($0, todayDate) }.count,
-                year: done.filter { Calendar.current.component(.year, from: $0) == Calendar.current.component(.year, from: todayDate) }.count
-            )
+        guard let todayDate = EasternTime.date(today) else { return [:] }
+        let calendar = EasternTime.calendar
+        let dated = days.compactMap { key, marks -> (Date, HabitMarks)? in
+            guard key <= today, let date = EasternTime.date(key) else { return nil }
+            return (date, marks)
         }
-        return result
+        return Dictionary(uniqueKeysWithValues: Habit.allCases.map { habit in
+            let done = Set(dated.compactMap { date, marks in marks.value(for: habit) ? date : nil })
+            return (habit, HabitSummary(
+                streak: streak(done: done, today: todayDate),
+                month: done.filter { calendar.isDate($0, equalTo: todayDate, toGranularity: .month) }.count,
+                year: done.filter { calendar.isDate($0, equalTo: todayDate, toGranularity: .year) }.count
+            ))
+        })
     }
 
-    static func streak(done: Set<Date>, today: Date) -> Int {
-        var cursor = done.contains(today) ? today : Calendar.current.date(byAdding: .day, value: -1, to: today) ?? today
+    private static func streak(done: Set<Date>, today: Date) -> Int {
+        let calendar = EasternTime.calendar
+        var cursor = done.contains(today) ? today : calendar.date(byAdding: .day, value: -1, to: today) ?? today
         var count = 0
         while done.contains(cursor) {
             count += 1
-            guard let previous = Calendar.current.date(byAdding: .day, value: -1, to: cursor) else { break }
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
             cursor = previous
         }
         return count
-    }
-
-    static func parse(_ value: String) -> Date {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = EasternTime.zone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: value) ?? Date()
-    }
-
-    static func sameMonth(_ left: Date, _ right: Date) -> Bool {
-        let calendar = Calendar(identifier: .gregorian)
-        return calendar.component(.year, from: left) == calendar.component(.year, from: right)
-            && calendar.component(.month, from: left) == calendar.component(.month, from: right)
     }
 }

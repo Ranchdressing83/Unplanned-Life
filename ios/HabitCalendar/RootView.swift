@@ -2,18 +2,40 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var store: AppStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         if store.signedIn {
             TabView {
                 HabitsView()
                     .tabItem { Label("Habits", systemImage: "checkmark.square") }
+                TasksView()
+                    .tabItem { Label("Tasks", systemImage: "list.bullet") }
+                SleepView()
+                    .tabItem { Label("Sleep", systemImage: "bed.double") }
                 CalendarView()
                     .tabItem { Label("Calendar", systemImage: "calendar") }
                 SettingsView()
                     .tabItem { Label("Settings", systemImage: "gear") }
             }
-            .task { await store.refresh() }
+            .task {
+                await store.refresh()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(30))
+                    if !Task.isCancelled { store.updateDate() }
+                }
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { Task { await store.refresh() } }
+            }
+            .alert("Unplanned Life", isPresented: Binding(
+                get: { !store.status.isEmpty },
+                set: { if !$0 { store.status = "" } }
+            )) {
+                Button("OK", role: .cancel) { store.status = "" }
+            } message: {
+                Text(store.status)
+            }
         } else {
             SignInView()
         }
@@ -56,40 +78,6 @@ struct SignInView: View {
     }
 }
 
-struct HabitsView: View {
-    @EnvironmentObject private var store: AppStore
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Text(store.today)
-                ForEach(Habit.allCases) { habit in
-                    let summary = store.summaries[habit] ?? HabitSummary()
-                    Toggle(isOn: Binding(
-                        get: { store.todayMarks.value(for: habit) },
-                        set: { done in Task { await store.setHabit(habit, done: done) } }
-                    )) {
-                        VStack(alignment: .leading) {
-                            Text(habit.label)
-                            Text("streak \(summary.streak) · month \(summary.month) · year \(summary.year)")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if habitNote {
-                    Text("An X on Smoke means smoked that day.")
-                        .font(.footnote)
-                }
-            }
-            .navigationTitle("Habits")
-            .refreshable { await store.refresh() }
-        }
-    }
-
-    private var habitNote: Bool { true }
-}
-
 struct CalendarView: View {
     @EnvironmentObject private var store: AppStore
 
@@ -113,6 +101,8 @@ struct CalendarView: View {
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var mode = "default"
+    @State private var look = "month"
+    @State private var darkMode = true
     @State private var firstStart = "00:00"
     @State private var firstEnd = "07:00"
     @State private var secondStart = "10:00"
@@ -121,15 +111,24 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Display") {
-                    Toggle("Display on", isOn: $store.settings.displayOn)
-                    Toggle("Dark mode", isOn: $store.settings.darkMode)
-                    Picker("Look", selection: $store.settings.look) {
+                Section("Display Power") {
+                    Text(powerStatus)
+                        .foregroundStyle(.secondary)
+                    Button("Turn Off") { Task { await store.setPower(.off) } }
+                    Button("Turn On for One Hour") { Task { await store.setPower(.on) } }
+                    Button("Follow Schedule") { Task { await store.setPower(.schedule) } }
+                    if !store.powerMessage.isEmpty {
+                        Text(store.powerMessage).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Section("Appearance") {
+                    Toggle("Dark mode", isOn: $darkMode)
+                    Picker("Look", selection: $look) {
                         Text("Month calendar").tag("month")
                         Text("Habit board").tag("habits")
                     }
-                    Button("Save display settings") {
-                        Task { await store.saveSettings() }
+                    Button("Save Appearance") {
+                        Task { await store.saveAppearance(look: look, darkMode: darkMode) }
                     }
                 }
                 Section("Today's hours") {
@@ -154,14 +153,40 @@ struct SettingsView: View {
                         }
                     }
                 }
-                if !store.status.isEmpty {
-                    Text(store.status).foregroundStyle(.red)
-                }
             }
+            .disabled(store.busy)
             .navigationTitle("Settings")
-            .onAppear {
-                mode = store.settings.dayOverrides[store.today]?.mode ?? "default"
-            }
+            .onAppear(perform: loadSettings)
+            .onChange(of: store.settings.dayOverrides) { _ in loadSettings() }
+            .onChange(of: store.settings.look) { look = $0 }
+            .onChange(of: store.settings.darkMode) { darkMode = $0 }
+            .refreshable { await store.refresh() }
         }
     }
+
+    private var powerStatus: String {
+        if !store.settings.displayOn { return "Manual off" }
+        if let until = store.settings.displayOnUntil,
+           let end = ISO8601DateFormatter().date(from: until), end > Date() {
+            return "On until \(end.formatted(date: .omitted, time: .shortened))"
+        }
+        return "Following the display schedule"
+    }
+
+    private func loadSettings() {
+        look = store.settings.look
+        darkMode = store.settings.darkMode
+        let override = store.settings.dayOverrides[store.today]
+        mode = override?.mode ?? "default"
+        let windows = override?.windows ?? store.settings.defaultWindows
+        if let first = windows.first {
+            firstStart = first.start
+            firstEnd = first.end
+        }
+        if windows.count > 1 {
+            secondStart = windows[1].start
+            secondEnd = windows[1].end
+        }
+    }
+
 }

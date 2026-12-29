@@ -11,12 +11,13 @@ DEFAULT_WINDOWS = [
     {"start": "00:00", "end": "07:00", "action": "off"},
     {"start": "10:00", "end": "18:00", "action": "off"},
 ]
-HABITS = ("workout", "read", "drink", "smoke")
+HABITS = ("workout", "read", "drink", "smoke", "noSpend")
 HABIT_LABELS = {
     "workout": "Workout",
     "read": "Read",
     "drink": "Drink",
     "smoke": "Smoke",
+    "noSpend": "No Spend Day",
 }
 
 PLACEHOLDER_MARKERS = (
@@ -77,6 +78,7 @@ def load_settings(path: Path | None = None) -> dict:
         "listen_host": data.get("listen_host") or "0.0.0.0",
         "listen_port": int(data.get("listen_port") or 5000),
         "apply_display_power": bool(data.get("apply_display_power")),
+        "display_output": data.get("display_output") or "HDMI-A-1",
         "firebase": {
             "project_id": ""
             if _is_placeholder(firebase.get("project_id"))

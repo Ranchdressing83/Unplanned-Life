@@ -21,7 +21,14 @@ else
   echo "Keeping existing ${CONFIG_DIR}/settings.json"
 fi
 
-python3 -m pip install --user -r "${ROOT}/pi/requirements.txt"
+if [[ ! -x "${ROOT}/.venv/bin/python" ]]; then
+  if ! python3 -m venv "${ROOT}/.venv"; then
+    echo "Could not create the Python virtual environment." >&2
+    echo "On the Pi, run: sudo apt install python3-venv python3-full" >&2
+    exit 1
+  fi
+fi
+"${ROOT}/.venv/bin/pip" install -r "${ROOT}/pi/requirements.txt"
 
 cat > "${UNIT_DIR}/unplanned-life.service" <<EOF
 [Unit]
@@ -33,7 +40,7 @@ Type=simple
 WorkingDirectory=${ROOT}/pi
 Environment=UNPLANNED_SETTINGS=${CONFIG_DIR}/settings.json
 Environment=UNPLANNED_CACHE=${DATA_DIR}/cache.sqlite
-ExecStart=/usr/bin/python3 ${ROOT}/pi/app.py
+ExecStart=${ROOT}/.venv/bin/python ${ROOT}/pi/app.py
 Restart=on-failure
 
 [Install]
