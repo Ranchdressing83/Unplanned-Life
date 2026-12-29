@@ -155,13 +155,12 @@ Exec=${ROOT}/scripts/start-kiosk-session.sh
 X-GNOME-Autostart-enabled=true
 EOF
 
-# Stop a leftover manual Chromium so the supervised kiosk can own the profile.
-pkill -f -- "--user-data-dir=${CONFIG_DIR}/chromium" >/dev/null 2>&1 || true
-
-if systemctl --user restart unplanned-life-kiosk.service >/dev/null 2>&1; then
-  echo "Kiosk service restarted."
-else
-  echo "Kiosk will start with the next desktop session."
+if [[ "${UNPLANNED_DEFER_KIOSK:-0}" != 1 ]]; then
+  if systemctl --user restart unplanned-life-kiosk.service >/dev/null 2>&1; then
+    echo "Kiosk service restarted."
+  else
+    echo "Kiosk will start with the next desktop session."
+  fi
 fi
 
 echo "Installed. The glance server and kiosk start after reboot without a login on the Pi."

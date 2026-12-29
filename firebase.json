@@ -9,5 +9,22 @@
     "providers": {
       "emailPassword": true
     }
+  },
+  "hosting": {
+    "public": "pi/static/finance",
+    "ignore": [
+      "**/.*"
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      }
+    ]
   }
 }
