@@ -19,9 +19,9 @@ enum LifeTheme {
     static let calendarToday = color(0xCBB1EC)
     static let calendarTodayFill = color(0x332A41)
     static let negative = adaptive(0xA63843, 0xFDA4AF)
-    static let awayBackground = adaptive(0xF0EDFF, 0x2C2543)
-    static let awayInk = adaptive(0x58458E, 0xD8CAFF)
-    static let awayBorder = adaptive(0xB6A8EC, 0x8070B8)
+    static let awayBackground = adaptive(0xDBEAFE, 0x1E3A5F)
+    static let awayInk = adaptive(0x1D4ED8, 0xBFDBFE)
+    static let awayBorder = adaptive(0x93C5FD, 0x60A5FA)
     static let starInk = adaptive(0x8A5700, 0xFFD074)
     static let ink = color(0x1A1D1E)
 
@@ -62,7 +62,7 @@ extension Habit {
         switch self {
         case .workout: return "flame"
         case .read: return "book-open"
-        case .drink: return "droplet"
+        case .drink: return "beer-bottle"
         case .smoke: return "cigarette"
         case .noSpend: return "wallet"
         }

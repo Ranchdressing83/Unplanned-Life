@@ -24,9 +24,9 @@
   --warning: #934728;
   --danger: #a63843;
   --negative: #a63843;
-  --away-bg: #f0edff;
-  --away-ink: #58458e;
-  --away-line: #b6a8ec;
+  --away-bg: #dbeafe;
+  --away-ink: #1d4ed8;
+  --away-line: #93c5fd;
   --star-ink: #8a5700;
   --sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -51,9 +51,9 @@
   --warning: #ffb461;
   --danger: #fda4af;
   --negative: #fda4af;
-  --away-bg: #2c2543;
-  --away-ink: #d8caff;
-  --away-line: #8070b8;
+  --away-bg: #1e3a5f;
+  --away-ink: #bfdbfe;
+  --away-line: #60a5fa;
   --star-ink: #ffd074;
 }
 

@@ -4,6 +4,7 @@ from google.transit import gtfs_realtime_pb2 as gtfs
 from glance_feeds import (
     arrival_times,
     current_conditions,
+    daily_precipitation,
     forecast_from_response,
     precipitation_types,
     weather_label,
@@ -114,8 +115,26 @@ def test_forecast_includes_rounded_fahrenheit_temperature():
     assert forecast["high"] == 43
     assert forecast["low"] == 37
     assert forecast["condition"] == "DRIZZLE"
+    assert forecast["precipChance"] == 60
+    assert forecast["precipAmount"] == 0.4
     payload["current"]["temperature_2m"] = None
     incomplete = forecast_from_response(payload, "2026-12-29")
     assert incomplete["types"] == ["Rain"]
     assert incomplete["high"] == 43
+    assert incomplete["precipChance"] == 60
+    assert incomplete["precipAmount"] == 0.4
     assert "temperature" not in incomplete
+
+
+def test_daily_precipitation_keeps_zero_amount_and_chance():
+    payload = {
+        "daily": {
+            "time": ["2026-12-29"],
+            "precipitation_probability_max": [0],
+            "precipitation_sum": [0],
+        },
+    }
+    assert daily_precipitation(payload, "2026-12-29") == {
+        "precipChance": 0,
+        "precipAmount": 0.0,
+    }

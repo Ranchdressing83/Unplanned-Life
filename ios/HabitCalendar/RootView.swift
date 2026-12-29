@@ -79,13 +79,6 @@ struct SignInView: View {
                             .font(.footnote)
                     }
                 }
-                Section("Home Wi-Fi Pi") {
-                    Text("Host \(store.config.piHost)")
-                    SecureField("Dashboard password", text: $store.piPassword)
-                    Button("Connect on home Wi-Fi") {
-                        Task { await store.connectPi() }
-                    }
-                }
                 if !store.status.isEmpty {
                     Text(store.status).foregroundStyle(.red)
                 }

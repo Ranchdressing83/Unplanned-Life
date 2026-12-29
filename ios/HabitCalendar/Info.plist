@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>The app talks to the Raspberry Pi on home Wi-Fi for the calendar dashboard.</string>
+	<string>The app can reach the Raspberry Pi on the local network when a direct Pi connection is used.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
