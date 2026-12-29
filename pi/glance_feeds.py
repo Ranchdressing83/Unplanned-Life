@@ -40,6 +40,13 @@ def fetch_arrivals(now: int) -> dict:
     return {"asOf": feed.header.timestamp, "times": arrival_times(feed, now)}
 
 
+def rounded_fahrenheit(value) -> int | None:
+    if value is None:
+        return None
+    number = float(value)
+    return int(number + 0.5) if number >= 0 else int(number - 0.5)
+
+
 def precipitation_types(daily: dict, day: str) -> list[str]:
     index = daily["time"].index(day)
     total, rain, showers, snow, code = (
@@ -61,6 +68,24 @@ def precipitation_types(daily: dict, day: str) -> list[str]:
     return kinds
 
 
+def forecast_from_payload(payload: dict, day: str) -> dict:
+    daily = payload["daily"]
+    index = daily["time"].index(day)
+    current = payload.get("current") or {}
+    temperature = rounded_fahrenheit(current.get("temperature_2m"))
+    high = rounded_fahrenheit((daily.get("temperature_2m_max") or [None])[index])
+    low = rounded_fahrenheit((daily.get("temperature_2m_min") or [None])[index])
+    if temperature is None or high is None or low is None:
+        raise ValueError("Forecast is incomplete")
+    return {
+        "date": day,
+        "types": precipitation_types(daily, day),
+        "temperature": temperature,
+        "high": high,
+        "low": low,
+    }
+
+
 def fetch_precipitation(day: str) -> dict:
     response = requests.get(
         FORECAST_API,
@@ -69,9 +94,11 @@ def fetch_precipitation(day: str) -> dict:
             "longitude": -73.9712,
             "timezone": "America/New_York",
             "forecast_days": 1,
-            "daily": "precipitation_sum,rain_sum,showers_sum,snowfall_sum,weather_code",
+            "temperature_unit": "fahrenheit",
+            "current": "temperature_2m",
+            "daily": "precipitation_sum,rain_sum,showers_sum,snowfall_sum,weather_code,temperature_2m_max,temperature_2m_min",
         },
         timeout=8,
     )
     response.raise_for_status()
-    return {"date": day, "types": precipitation_types(response.json()["daily"], day)}
+    return forecast_from_payload(response.json(), day)
