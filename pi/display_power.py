@@ -7,6 +7,31 @@ import subprocess
 from pathlib import Path
 from datetime import datetime
 
+from config import HABITS
+
+HABIT_COLORS = ("teal", "coral", "orange", "indigo", "rose")
+WALL_LOOKS = ("month", "year", "habits")
+
+
+def validate_habit_appearance(value: object) -> dict:
+    if not isinstance(value, dict) or value.keys() != {"names", "colors", "order"}:
+        raise ValueError("Invalid habit appearance")
+    names, colors, order = value["names"], value["colors"], value["order"]
+    if not isinstance(names, dict) or any(
+        key not in HABITS or not isinstance(name, str) or not 1 <= len(name.strip()) <= 40
+        for key, name in names.items()
+    ):
+        raise ValueError("Habit names must contain 1–40 characters")
+    if not isinstance(colors, dict) or any(
+        key not in HABITS or color not in HABIT_COLORS for key, color in colors.items()
+    ):
+        raise ValueError("Invalid habit color")
+    if not isinstance(order, list) or len(order) != len(HABITS) or any(
+        order.count(habit) != 1 for habit in HABITS
+    ):
+        raise ValueError("Invalid habit order")
+    return {"names": {key: name.strip() for key, name in names.items()}, "colors": colors, "order": order}
+
 
 def _parse_hhmm(value: str) -> tuple[int, int]:
     hour, minute = value.split(":")
@@ -32,7 +57,10 @@ def in_window(now: datetime, start: str, end: str) -> bool:
 def default_display_settings() -> dict:
     return {
         "look": "month",
-        "darkMode": True,
+        "darkMode": False,
+        "followPhoneTheme": True,
+        "hideSmoke": False,
+        "showWallTasks": True,
         "displayOn": True,
         "displayOnUntil": "",
         "defaultWindows": [
@@ -47,8 +75,11 @@ def normalize_settings(raw: dict | None) -> dict:
     settings = default_display_settings()
     if not raw:
         return settings
-    if raw.get("look") in ("month", "habits"):
+    if raw.get("look") in WALL_LOOKS:
         settings["look"] = raw["look"]
+    for key in ("hideSmoke", "showWallTasks", "followPhoneTheme", "phoneDarkMode"):
+        if isinstance(raw.get(key), bool):
+            settings[key] = raw[key]
     if "darkMode" in raw:
         settings["darkMode"] = bool(raw["darkMode"])
     if "displayOn" in raw:
@@ -59,6 +90,11 @@ def normalize_settings(raw: dict | None) -> dict:
         settings["defaultWindows"] = raw["defaultWindows"]
     if isinstance(raw.get("dayOverrides"), dict):
         settings["dayOverrides"] = raw["dayOverrides"]
+    if "habitAppearance" in raw:
+        try:
+            settings["habitAppearance"] = validate_habit_appearance(raw["habitAppearance"])
+        except ValueError:
+            pass
     return settings
 
 

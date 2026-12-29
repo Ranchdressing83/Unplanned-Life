@@ -12,17 +12,32 @@ final class AppStore: ObservableObject {
     @Published var busy = false
     @Published var days: [String: HabitMarks] = [:]
     @Published var tasks: [TodoItem] = []
-    @Published var settings = DisplaySettings()
+    @Published var settings = DisplaySettings() {
+        didSet { settingsRevision += 1 }
+    }
     @Published var events: [CalendarEvent] = []
+    @Published var yearEventDates: Set<String> = []
+    @Published var awayDays: [String: AwayDay] = [:]
     @Published var today = EasternTime.today
     @Published var powerMessage = ""
+    @Published private(set) var wallAppearanceMessage = ""
 
     let config = AppConfig.load()
     private lazy var firebase = FirebaseClient(config: config)
     private lazy var pi = PiClient(config: config)
+    private var phoneUsesDarkMode: Bool?
+    private var settingsRevision = 0
 
     var summaries: [Habit: HabitSummary] {
         HabitMath.summarize(days: days, today: today)
+    }
+
+    var habitAppearance: HabitAppearance {
+        settings.habitAppearance ?? HabitAppearance()
+    }
+
+    var visibleHabits: [Habit] {
+        habitAppearance.habits.filter { $0 != .smoke || settings.hideSmoke != true }
     }
 
     var sleepHistory: [(day: String, minutes: Int)] {
@@ -45,6 +60,7 @@ final class AppStore: ObservableObject {
     func signInFirebase() async {
         do {
             try await firebase.signIn(email: email, password: password)
+            settings = try await firebase.loadSettings()
             UserDefaults.standard.set(email, forKey: "email")
             usingPi = false
             status = ""
@@ -56,7 +72,8 @@ final class AppStore: ObservableObject {
 
     func connectPi() async {
         do {
-            try await pi.login(password: piPassword)
+            let payload = try await pi.login(password: piPassword)
+            settings = try Self.decode(DisplaySettings.self, payload["settings"] ?? [:])
             usingPi = true
             status = ""
             signedIn = true
@@ -79,18 +96,42 @@ final class AppStore: ObservableObject {
                 self.days = rawDays.mapValues(HabitMarks.init(fields:))
                 self.settings = try Self.decode(DisplaySettings.self, payload["settings"] ?? [:])
                 self.events = try Self.decode([CalendarEvent].self, payload["events"] ?? [])
+                self.yearEventDates = Set(payload["yearEventDates"] as? [String] ?? [])
+                self.awayDays = try Self.decode([String: AwayDay].self, payload["awayDays"] ?? [:])
                 self.tasks = try await self.pi.loadTasks()
             } else {
                 self.days = try await self.firebase.loadHabits()
                 self.settings = try await self.firebase.loadSettings()
-                self.events = try await self.firebase.loadCalendar()
+                let calendar = try await self.firebase.loadCalendar()
+                self.events = calendar.events
+                self.yearEventDates = calendar.yearEventDates
                 self.tasks = try await self.firebase.loadTasks()
+                self.awayDays = try await self.firebase.loadAwayDays()
             }
         }
     }
 
     func marks(on day: String) -> HabitMarks {
         days[day] ?? HabitMarks()
+    }
+
+    func refreshDisplaySettings() async {
+        guard !busy else { return }
+        let revision = settingsRevision
+        do {
+            let latest: DisplaySettings
+            if usingPi {
+                let payload = try await pi.loadSettings()
+                latest = try Self.decode(DisplaySettings.self, payload["settings"] ?? [:])
+            } else {
+                latest = try await firebase.loadSettings()
+            }
+            if !busy, revision == settingsRevision, settings != latest {
+                settings = latest
+            }
+        } catch {
+            // Foreground refresh reports connection failures through the normal alert.
+        }
     }
 
     @discardableResult
@@ -173,18 +214,104 @@ final class AppStore: ObservableObject {
         }
     }
 
-    func saveAppearance(look: String, darkMode: Bool) async {
+    func updateWallAppearance(
+        look: String? = nil, showTasks: Bool? = nil, darkMode: Bool? = nil, followPhoneTheme: Bool? = nil
+    ) {
+        guard !busy else { return }
+        var changes: [String: Any] = [:]
+        if let look { changes["look"] = look }
+        if let showTasks { changes["showWallTasks"] = showTasks }
+        if let darkMode { changes["darkMode"] = darkMode }
+        if let followPhoneTheme {
+            changes["followPhoneTheme"] = followPhoneTheme
+            if followPhoneTheme, let phoneUsesDarkMode { changes["phoneDarkMode"] = phoneUsesDarkMode }
+        }
+
+        busy = true
+        wallAppearanceMessage = "Saving wall settings…"
+        Task {
+            defer { busy = false }
+            do {
+                let saved: DisplaySettings
+                if usingPi {
+                    let response = try await pi.saveSettings(changes)
+                    saved = try Self.decode(DisplaySettings.self, response["settings"] ?? [:])
+                } else {
+                    try await firebase.saveDisplayPreferences(changes)
+                    saved = try await firebase.loadSettings()
+                }
+                settings = saved
+                guard (look == nil || saved.look == look),
+                      (showTasks == nil || saved.showWallTasks == showTasks),
+                      (darkMode == nil || saved.darkMode == darkMode),
+                      (followPhoneTheme == nil || saved.followPhoneTheme == followPhoneTheme) else {
+                    wallAppearanceMessage = usingPi
+                        ? "The Pi did not apply that setting. Update the Pi software and reload the wall."
+                        : "Firebase did not confirm that wall setting. Try again."
+                    return
+                }
+                wallAppearanceMessage = "Saved. The wall refreshes automatically."
+            } catch {
+                wallAppearanceMessage = "Couldn’t save the wall settings. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func setHideSmoke(_ hideSmoke: Bool) async {
         await perform {
             if self.usingPi {
-                _ = try await self.pi.saveSettings(["look": look, "darkMode": darkMode])
+                _ = try await self.pi.saveSettings(["hideSmoke": hideSmoke])
             } else {
-                var settings = self.settings
-                settings.look = look
-                settings.darkMode = darkMode
-                try await self.firebase.saveAppearance(settings)
+                try await self.firebase.saveDisplayPreferences(["hideSmoke": hideSmoke])
             }
-            self.settings.look = look
-            self.settings.darkMode = darkMode
+            self.settings.hideSmoke = hideSmoke
+        }
+    }
+
+    func reportPhoneTheme(isDark: Bool) async {
+        phoneUsesDarkMode = isDark
+        await syncPhoneTheme()
+    }
+
+    func syncPhoneTheme() async {
+        guard settings.followPhoneTheme != false, let dark = phoneUsesDarkMode, settings.phoneDarkMode != dark else {
+            return
+        }
+        await perform {
+            if self.usingPi {
+                _ = try await self.pi.saveSettings(["phoneDarkMode": dark])
+            } else {
+                try await self.firebase.saveDisplayPreferences(["phoneDarkMode": dark])
+            }
+            self.settings.phoneDarkMode = dark
+        }
+    }
+
+    func saveAwayDay(_ day: String, away: Bool, city: String) async -> Bool {
+        let city = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard EasternTime.date(day) != nil, city.unicodeScalars.count <= 80 else { return false }
+        let entry = away ? AwayDay(city: city) : nil
+        return await perform {
+            if self.usingPi {
+                try await self.pi.saveAwayDay(day, entry: entry)
+            } else {
+                try await self.firebase.saveAwayDay(day, entry: entry)
+            }
+            self.awayDays[day] = entry
+        }
+    }
+
+    func saveHabitAppearance(_ appearance: HabitAppearance) async -> Bool {
+        await perform {
+            if self.usingPi {
+                let data = try JSONEncoder().encode(appearance)
+                let value = try JSONSerialization.jsonObject(with: data)
+                let result = try await self.pi.saveSettings(["habitAppearance": value])
+                self.settings = try Self.decode(DisplaySettings.self, result["settings"] ?? [:])
+            } else {
+                try await self.firebase.saveHabitAppearance(appearance)
+                self.settings.habitAppearance = appearance
+            }
         }
     }
 

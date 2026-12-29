@@ -5,43 +5,42 @@ struct SleepView: View {
     @State private var editing: SelectedDay?
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Last 7 Days") {
-                    if let weekly = store.weeklySleep {
-                        LabeledContent("Average sleep", value: duration(weekly.average))
-                        Text("\(weekly.nights) of 7 nights recorded")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("No sleep recorded in the last 7 days.").foregroundStyle(.secondary)
-                    }
+        List {
+            Section("Last 7 Days") {
+                if let weekly = store.weeklySleep {
+                    LabeledContent("Average sleep", value: duration(weekly.average))
+                    Text("\(weekly.nights) of 7 nights recorded")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No sleep recorded in the last 7 days.").foregroundStyle(.secondary)
                 }
-                Section("History") {
-                    if store.sleepHistory.isEmpty {
-                        Text("No sleep entries yet.").foregroundStyle(.secondary)
-                    }
-                    ForEach(store.sleepHistory, id: \.day) { entry in
-                        Button {
-                            editing = SelectedDay(id: entry.day)
-                        } label: {
-                            LabeledContent(EasternTime.dayLabel(entry.day), value: duration(entry.minutes))
-                        }
+            }
+            Section("History") {
+                if store.sleepHistory.isEmpty {
+                    Text("No sleep entries yet.").foregroundStyle(.secondary)
+                }
+                ForEach(store.sleepHistory, id: \.day) { entry in
+                    Button {
+                        editing = SelectedDay(id: entry.day)
+                    } label: {
+                        LabeledContent(EasternTime.dayLabel(entry.day), value: duration(entry.minutes))
                     }
                 }
             }
-            .navigationTitle("Sleep")
-            .refreshable { await store.refresh() }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { editing = SelectedDay(id: store.today) } label: {
-                        Label("Log Sleep", systemImage: "plus")
-                    }
-                    .disabled(store.busy)
+        }
+        .lifeListBackground()
+        .navigationTitle("Sleep")
+        .refreshable { await store.refresh() }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { editing = SelectedDay(id: store.today) } label: {
+                    Label("Log Sleep", systemImage: "plus")
                 }
+                .disabled(store.busy)
             }
-            .sheet(item: $editing) { entry in
-                SleepEditor(date: EasternTime.date(entry.id) ?? Date())
-            }
+        }
+        .sheet(item: $editing) { entry in
+            SleepEditor(date: EasternTime.date(entry.id) ?? Date())
         }
     }
 }

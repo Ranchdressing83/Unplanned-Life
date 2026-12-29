@@ -17,36 +17,35 @@ struct TasksView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if sorted.isEmpty {
-                    Text("No tasks yet.").foregroundStyle(.secondary)
-                }
-                ForEach(TaskGroup.allCases) { group in
-                    let tasks = sorted.filter { TaskGroup.group(for: $0, today: store.today) == group }
-                    if !tasks.isEmpty {
-                        Section(group.rawValue) {
-                            ForEach(tasks, content: row)
-                        }
+        List {
+            if sorted.isEmpty {
+                Text("No tasks yet.").foregroundStyle(.secondary)
+            }
+            ForEach(TaskGroup.allCases) { group in
+                let tasks = sorted.filter { TaskGroup.group(for: $0, today: store.today) == group }
+                if !tasks.isEmpty {
+                    Section(group.rawValue) {
+                        ForEach(tasks, content: row)
                     }
                 }
             }
-            .navigationTitle("Tasks")
-            .refreshable { await store.refresh() }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { editing = TaskDraft() } label: { Label("Add Task", systemImage: "plus") }
-                        .disabled(store.busy)
-                }
+        }
+        .lifeListBackground()
+        .navigationTitle("Tasks")
+        .refreshable { await store.refresh() }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { editing = TaskDraft() } label: { Label("Add Task", systemImage: "plus") }
+                    .disabled(store.busy)
             }
-            .sheet(item: $editing) { TaskEditor(draft: $0) }
-            .confirmationDialog("Delete task?", isPresented: Binding(
-                get: { deleting != nil },
-                set: { if !$0 { deleting = nil } }
-            ), presenting: deleting) { task in
-                Button("Delete \(task.title)", role: .destructive) {
-                    Task { await store.deleteTask(task) }
-                }
+        }
+        .sheet(item: $editing) { TaskEditor(draft: $0) }
+        .confirmationDialog("Delete task?", isPresented: Binding(
+            get: { deleting != nil },
+            set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { task in
+            Button("Delete \(task.title)", role: .destructive) {
+                Task { await store.deleteTask(task) }
             }
         }
     }

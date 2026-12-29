@@ -247,6 +247,19 @@ class FirebaseSync:
         if response.status_code != 404:
             response.raise_for_status()
 
+    def pull_away_days(self) -> dict[str, dict]:
+        return self._collection("awayDays")
+
+    def save_away_day(self, day: str, entry: dict | None) -> None:
+        url = f"{self._base()}/awayDays/{day}"
+        if entry is None:
+            response = self._request("DELETE", url)
+            if response.status_code == 404:
+                return
+        else:
+            response = self._request("PATCH", url, json=encode_document(entry))
+        response.raise_for_status()
+
     def pull_settings(self) -> dict:
         url = f"{self._base()}/settings/app"
         response = self._request("GET", url)
@@ -267,12 +280,23 @@ class FirebaseSync:
 
     def push_calendar_snapshot(self, snapshot: dict) -> None:
         url = f"{self._base()}/calendar/snapshot"
-        events_json = json.dumps(snapshot.get("events") or [])
+        events = snapshot.get("events") or []
+        # Stay within the Firestore field limit without cutting an event's JSON in half.
+        encoded_events = []
+        length = 2
+        for event in events:
+            encoded = json.dumps(event, separators=(",", ":"))
+            length += len(encoded) + bool(encoded_events)
+            if length > 180000:
+                break
+            encoded_events.append(encoded)
+        events_json = "[" + ",".join(encoded_events) + "]"
         body = encode_document(
             {
                 "fetchedAt": snapshot.get("fetchedAt") or "",
                 "stale": bool(snapshot.get("stale")),
-                "eventsJson": events_json[:180000],
+                "eventsJson": events_json,
+                "yearEventDates": snapshot.get("yearEventDates") or [],
             }
         )
         response = self._request("PATCH", url, json=body)

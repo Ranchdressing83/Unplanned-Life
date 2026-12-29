@@ -28,6 +28,7 @@ rules_version = '2';
 //   - displayOnUntil: optional UTC timestamp string for a temporary wake
 //   - defaultWindows: list of maps {start, end, action}
 //   - dayOverrides: map of date -> {mode, windows?}
+//   - habitAppearance: optional custom names, colors and display order
 //
 // Collection: calendar
 // Document ID: snapshot
@@ -90,26 +91,62 @@ service cloud.firestore {
         && (data.get('dueDate', null) == null || isDate(data.dueDate));
     }
 
+    function habitKeys() {
+      return ['workout', 'read', 'drink', 'smoke', 'noSpend'];
+    }
+
+    function isHabitName(name) {
+      return name is string && name.size() >= 1 && name.size() <= 40;
+    }
+
+    function isHabitColor(color) {
+      return color in ['teal', 'coral', 'orange', 'indigo', 'rose'];
+    }
+
+    function isValidHabitAppearance(value) {
+      return value is map && value.keys().hasOnly(['names', 'colors', 'order'])
+        && value.names is map && value.names.keys().hasOnly(habitKeys())
+        && isHabitName(value.names.get('workout', 'Workout'))
+        && isHabitName(value.names.get('read', 'Read'))
+        && isHabitName(value.names.get('drink', 'Drink'))
+        && isHabitName(value.names.get('smoke', 'Smoke'))
+        && isHabitName(value.names.get('noSpend', 'No Spend Day'))
+        && value.colors is map && value.colors.keys().hasOnly(habitKeys())
+        && isHabitColor(value.colors.get('workout', 'indigo'))
+        && isHabitColor(value.colors.get('read', 'orange'))
+        && isHabitColor(value.colors.get('drink', 'teal'))
+        && isHabitColor(value.colors.get('smoke', 'coral'))
+        && isHabitColor(value.colors.get('noSpend', 'rose'))
+        && value.order is list && value.order.size() == habitKeys().size() && value.order.hasAll(habitKeys());
+    }
+
     function isValidSettings(data) {
       return data.keys().hasOnly([
-          'look', 'darkMode', 'displayOn', 'displayOnUntil', 'defaultWindows', 'dayOverrides'
+          'look', 'darkMode', 'displayOn', 'displayOnUntil', 'defaultWindows', 'dayOverrides', 'habitAppearance',
+          'hideSmoke', 'showWallTasks', 'followPhoneTheme', 'phoneDarkMode'
         ])
-        && data.get('look', 'month') in ['month', 'habits']
-        && data.get('darkMode', true) is bool
+        && data.get('look', 'month') in ['month', 'year', 'habits']
+        && data.get('darkMode', false) is bool
+        && data.get('hideSmoke', false) is bool
+        && data.get('showWallTasks', true) is bool
+        && data.get('followPhoneTheme', true) is bool
+        && data.get('phoneDarkMode', false) is bool
         && data.get('displayOn', true) is bool
         && data.get('displayOnUntil', '') is string && data.get('displayOnUntil', '').size() <= 40
         && (!('defaultWindows' in data)
           || (data.defaultWindows is list && data.defaultWindows.size() > 0 && data.defaultWindows.size() <= 8))
-        && data.get('dayOverrides', {}) is map && data.get('dayOverrides', {}).size() <= 400;
+        && data.get('dayOverrides', {}) is map && data.get('dayOverrides', {}).size() <= 400
+        && (!('habitAppearance' in data) || isValidHabitAppearance(data.habitAppearance));
     }
 
     function isValidCalendar(data) {
-      return data.keys().hasOnly(['fetchedAt', 'stale', 'eventsJson'])
+      return data.keys().hasOnly(['fetchedAt', 'stale', 'eventsJson', 'yearEventDates'])
         && data.fetchedAt is string
         && data.fetchedAt.size() <= 40
         && data.stale is bool
         && data.eventsJson is string
-        && data.eventsJson.size() <= 180000;
+        && data.eventsJson.size() <= 180000
+        && data.get('yearEventDates', []) is list && data.get('yearEventDates', []).size() <= 366;
     }
 
     match /habitDays/{day} {
@@ -126,6 +163,14 @@ service cloud.firestore {
       allow create, update: if isSignedIn()
         && task.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
         && isValidTask(request.resource.data);
+    }
+
+    match /awayDays/{day} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isDate(day)
+        && request.resource.data.keys().hasOnly(['city'])
+        && request.resource.data.city is string && request.resource.data.city.size() <= 80;
+      allow delete: if isSignedIn();
     }
 
     match /settings/app {

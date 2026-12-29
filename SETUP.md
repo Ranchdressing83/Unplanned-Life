@@ -157,6 +157,8 @@ Before every commit, run `git status` and make sure no private file is listed.
 ./scripts/deploy-to-pi.sh
 ```
 
+Reload the wall’s open Chromium page after a deployment that changes the wall interface.
+
 4. If the change is for the iPhone app, open the Xcode project from the desktop folder and install it on the phone again.
 
 ## 7. Check that it works

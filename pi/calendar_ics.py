@@ -101,15 +101,20 @@ def parse_ics(raw: bytes, tz_name: str, range_start: date, range_end: date) -> l
     return events
 
 
-def fetch_events(source: str, tz_name: str, today: date) -> list[dict]:
-    raw = _read_ics(source)
+def calendar_window(today: date) -> tuple[date, date]:
     range_start = today.replace(day=1) - timedelta(days=7)
     if today.month == 12:
         next_month = date(today.year + 1, 1, 1)
     else:
         next_month = date(today.year, today.month + 1, 1)
-    range_end = next_month + timedelta(days=7)
-    return parse_ics(raw, tz_name, range_start, range_end)
+    return range_start, next_month + timedelta(days=7)
+
+
+def fetch_events(source: str, tz_name: str, today: date) -> list[dict]:
+    range_start, range_end = calendar_window(today)
+    raw = _read_ics(source)
+    return parse_ics(raw, tz_name, min(range_start, date(today.year, 1, 1)),
+                     max(range_end, date(today.year, 12, 31)))
 
 
 def events_by_date(events: list[dict]) -> dict[str, list[dict]]:

@@ -38,6 +38,7 @@ def test_glance_api_has_habits_and_events(client):
 def test_dashboard_requires_password(client):
     response = client.get("/api/dashboard")
     assert response.status_code == 401
+    assert client.get("/api/settings").status_code == 401
 
 
 def test_check_and_uncheck_habit(client):
@@ -63,6 +64,78 @@ def test_display_and_day_override(client):
     assert kept["settings"]["dayOverrides"][today]["mode"] == "keep_on"
     look = client.post("/api/settings", json={"look": "habits"}).get_json()
     assert look["settings"]["look"] == "habits"
+
+
+def test_habit_appearance_reaches_wall_without_changing_saved_marks(client):
+    client.post("/login", data={"password": "test-pass"})
+    original = client.get("/api/glance").get_json()
+    appearance = {
+        "names": {"workout": " Training "},
+        "colors": {"workout": "coral"},
+        "order": ["read", "workout", "drink", "smoke", "noSpend"],
+    }
+    saved = client.post("/api/settings", json={"habitAppearance": appearance})
+    assert saved.status_code == 200
+    appearance["names"]["workout"] = "Training"
+    assert saved.get_json()["settings"]["habitAppearance"] == appearance
+
+    updated = client.get("/api/glance").get_json()
+    assert updated["habitAppearance"] == appearance
+    assert updated["days"] == original["days"]
+    assert updated["summary"] == original["summary"]
+    invalid = {**appearance, "order": ["workout"] * 5}
+    assert client.post("/api/settings", json={"habitAppearance": invalid}).status_code == 400
+    assert client.get("/api/glance").get_json()["habitAppearance"] == appearance
+
+
+def test_hiding_smoke_preserves_recorded_marks(client):
+    client.post("/login", data={"password": "test-pass"})
+    today = client.get("/api/glance").get_json()["today"]
+    client.post("/api/habits", json={"date": today, "habit": "smoke", "done": True})
+
+    hidden = client.post("/api/settings", json={"hideSmoke": True, "look": "year"}).get_json()["settings"]
+    assert hidden["hideSmoke"] is True
+    response = client.get("/api/glance")
+    assert response.cache_control.no_store
+    wall = response.get_json()
+    assert wall["hideSmoke"] is True
+    assert wall["look"] == "year"
+    assert wall["days"][today]["smoke"] is True
+    assert client.post("/api/settings", json={"look": "invalid"}).status_code == 400
+    assert client.get("/api/glance").get_json()["look"] == "year"
+
+    client.post("/api/settings", json={"hideSmoke": False})
+    dashboard = client.get("/api/dashboard").get_json()
+    assert dashboard["hideSmoke"] is False
+    assert dashboard["today_marks"]["smoke"] is True
+    assert client.get("/api/settings").get_json()["settings"]["hideSmoke"] is False
+
+
+def test_wall_theme_follows_phone_with_manual_override(client):
+    client.post("/login", data={"password": "test-pass"})
+    client.post("/api/settings", json={"darkMode": True, "phoneDarkMode": False})
+    assert client.get("/api/glance").get_json()["darkMode"] is False
+    client.post("/api/settings", json={"followPhoneTheme": False})
+    assert client.get("/api/glance").get_json()["darkMode"] is True
+    client.post("/api/settings", json={"followPhoneTheme": True, "phoneDarkMode": True})
+    assert client.get("/api/glance").get_json()["darkMode"] is True
+
+
+def test_out_of_town_day_can_be_planned_with_or_without_a_city(client):
+    day = "2028-02-29"
+    assert client.put(f"/api/away/{day}", json={"away": True}).status_code == 401
+    client.post("/login", data={"password": "test-pass"})
+    assert client.put("/api/away/2027-02-29", json={"away": True}).status_code == 400
+    assert client.put(f"/api/away/{day}", json={"away": True}).get_json()["awayDay"] == {"city": ""}
+    assert client.put(f"/api/away/{day}", json={"away": True, "city": " Montréal "}).get_json()["awayDay"] == {
+        "city": "Montréal",
+    }
+    assert client.get("/api/glance").get_json()["awayDays"][day] == {"city": "Montréal"}
+    assert day not in client.get("/api/dashboard").get_json()["days"]
+    with app.test_client() as guest:
+        assert guest.get("/api/glance", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).get_json()["awayDays"] == {}
+    assert client.put(f"/api/away/{day}", json={"away": False}).get_json()["awayDay"] is None
+    assert client.get("/api/glance").get_json()["awayDays"] == {}
 
 
 def test_past_habits_workout_details_and_sleep_are_independent(client):
@@ -112,18 +185,53 @@ def test_task_changes_reach_wall_and_keep_completed_tasks_in_controller(client):
     def wall_ids():
         return [task["id"] for task in client.get("/api/glance").get_json()["wallTasks"]]
 
-    assert wall_ids() == ids[:2]
+    assert wall_ids() == ids
+    assert client.post("/api/settings", json={"showWallTasks": False}).status_code == 200
+    assert wall_ids() == []
+    assert len(client.get("/api/tasks").get_json()["tasks"]) == 4
+    assert client.post("/api/settings", json={"showWallTasks": True}).status_code == 200
+    assert wall_ids() == ids
     task = f"/api/tasks/{ids[0]}"
     assert client.patch(task, json={"completed": True}).get_json()["task"]["completed"] is True
-    assert wall_ids() == [ids[1]]
+    assert wall_ids() == ids[1:]
+
     assert len(client.get("/api/tasks").get_json()["tasks"]) == 4
     assert client.patch(task, json={"title": "Edited", "dueDate": day.isoformat()}).get_json()["task"]["completed"]
     assert client.patch(task, json={"completed": False}).get_json()["task"]["title"] == "Edited"
-    assert wall_ids() == ids[:2]
+    assert wall_ids() == ids
 
     with app.test_client() as guest:
-        assert guest.get("/api/glance", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).get_json()["wallTasks"] == []
-        assert len(guest.get("/api/glance").get_json()["wallTasks"]) == 2
+        remote = guest.get("/api/glance", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).get_json()
+        assert remote["wallTasks"] == []
+        assert remote["wallTasksLocked"] is True
+        loopback = guest.get("/api/glance", environ_overrides={"REMOTE_ADDR": "::ffff:127.0.0.1"}).get_json()
+        assert len(loopback["wallTasks"]) == 4
     assert client.delete(task).status_code == 200
     assert client.patch(task, json={"completed": False}).status_code == 404
-    assert wall_ids() == [ids[1]]
+    assert wall_ids() == ids[1:]
+
+def test_habit_sync_failure_does_not_prevent_wall_task_sync(client, monkeypatch):
+    import app as server
+
+    class EndIteration(Exception):
+        pass
+
+    def fail_habit_sync(since):
+        raise RuntimeError("Habit sync unavailable")
+
+    def stop_loop(seconds):
+        raise EndIteration
+
+    tasks = {"task": {"title": "Pick up groceries", "completed": False, "dueDate": None}}
+    monkeypatch.setattr(server.FIREBASE, "enabled", True)
+    monkeypatch.setattr(server.FIREBASE, "pull_habits", fail_habit_sync)
+    monkeypatch.setattr(server.FIREBASE, "pull_tasks", lambda open_only: tasks)
+    monkeypatch.setattr(server.FIREBASE, "pull_away_days", lambda: {})
+    monkeypatch.setattr(server, "sync_settings", lambda: None)
+    monkeypatch.setattr(server.time, "sleep", stop_loop)
+    with pytest.raises(EndIteration):
+        server.firebase_loop()
+
+    wall = client.get("/api/glance").get_json()
+    assert [task["title"] for task in wall["wallTasks"]] == ["Pick up groceries"]
+    assert "Habit sync unavailable" in wall["firebase_error"]

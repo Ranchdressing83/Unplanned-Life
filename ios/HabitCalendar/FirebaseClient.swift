@@ -88,9 +88,17 @@ final class FirebaseClient {
         let fields = decodeFields(doc["fields"] as? [String: Any] ?? [:])
         var settings = DisplaySettings()
         settings.look = fields["look"] as? String ?? "month"
-        settings.darkMode = fields["darkMode"] as? Bool ?? true
+        settings.darkMode = fields["darkMode"] as? Bool ?? false
+        settings.hideSmoke = fields["hideSmoke"] as? Bool
+        settings.showWallTasks = fields["showWallTasks"] as? Bool
+        settings.followPhoneTheme = fields["followPhoneTheme"] as? Bool
+        settings.phoneDarkMode = fields["phoneDarkMode"] as? Bool
         settings.displayOn = fields["displayOn"] as? Bool ?? true
         settings.displayOnUntil = fields["displayOnUntil"] as? String
+        if let appearance = fields["habitAppearance"] as? [String: Any],
+           let encoded = try? JSONSerialization.data(withJSONObject: appearance) {
+            settings.habitAppearance = try? JSONDecoder().decode(HabitAppearance.self, from: encoded)
+        }
         if let windows = fields["defaultWindows"] as? [[String: Any]] {
             settings.defaultWindows = windows.map {
                 DisplayWindow(
@@ -121,9 +129,47 @@ final class FirebaseClient {
         return settings
     }
 
-    func saveAppearance(_ settings: DisplaySettings) async throws {
-        let fields = ["look": encodeScalar(settings.look), "darkMode": encodeScalar(settings.darkMode)]
-        try await patch("settings/app", body: ["fields": fields], mask: Array(fields.keys))
+    func saveDisplayPreferences(_ values: [String: Any]) async throws {
+        try await patch("settings/app", body: ["fields": values.mapValues { encodeScalar($0) }], mask: Array(values.keys))
+    }
+
+    func loadAwayDays() async throws -> [String: AwayDay] {
+        var days: [String: AwayDay] = [:]
+        for doc in try await listDocuments("awayDays") {
+            guard let day = (doc["name"] as? String)?.split(separator: "/").last,
+                  let fields = doc["fields"] as? [String: Any],
+                  let city = decodeFields(fields)["city"] as? String else { continue }
+            days[String(day)] = AwayDay(city: city)
+        }
+        return days
+    }
+
+    func saveAwayDay(_ day: String, entry: AwayDay?) async throws {
+        let path = "awayDays/\(day)"
+        if let entry {
+            try await patch(path, body: ["fields": ["city": encodeScalar(entry.city)]], mask: ["city"])
+        } else {
+            let (data, response) = try await authorized(documentsURL(path), method: "DELETE")
+            if (response as? HTTPURLResponse)?.statusCode != 404 {
+                try Self.throwIfNeeded(response, data)
+            }
+        }
+    }
+
+    func saveHabitAppearance(_ appearance: HabitAppearance) async throws {
+        let names = appearance.names.mapValues { encodeScalar($0) }
+        let colors = appearance.colors.mapValues { encodeScalar($0.rawValue) }
+        let order = appearance.order.map { encodeScalar($0) }
+        let value: [String: Any] = [
+            "mapValue": ["fields": [
+                "names": ["mapValue": ["fields": names]],
+                "colors": ["mapValue": ["fields": colors]],
+                "order": ["arrayValue": ["values": order]],
+            ]],
+        ]
+        try await patch(
+            "settings/app", body: ["fields": ["habitAppearance": value]], mask: ["habitAppearance"]
+        )
     }
 
     func saveDisplayPower(on: Bool, until: String) async throws {
@@ -146,11 +192,14 @@ final class FirebaseClient {
         )
     }
 
-    func loadCalendar() async throws -> [CalendarEvent] {
-        guard let doc = try await getDocument("calendar/snapshot") else { return [] }
+    func loadCalendar() async throws -> CalendarSnapshot {
+        guard let doc = try await getDocument("calendar/snapshot") else { return CalendarSnapshot() }
         let fields = decodeFields(doc["fields"] as? [String: Any] ?? [:])
-        guard let json = fields["eventsJson"] as? String, let data = json.data(using: .utf8) else { return [] }
-        return (try? JSONDecoder().decode([CalendarEvent].self, from: data)) ?? []
+        let data = Data((fields["eventsJson"] as? String ?? "[]").utf8)
+        return CalendarSnapshot(
+            events: (try? JSONDecoder().decode([CalendarEvent].self, from: data)) ?? [],
+            yearEventDates: Set(fields["yearEventDates"] as? [String] ?? [])
+        )
     }
 
     private func documentsURL(_ path: String, documentOperation: Bool = false) -> URL {

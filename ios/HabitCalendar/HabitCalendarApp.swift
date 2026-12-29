@@ -8,7 +8,8 @@ struct HabitCalendarApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .preferredColorScheme(.dark)
+                .font(.lifeBody)
+                .tint(LifeTheme.tint)
         }
     }
 }

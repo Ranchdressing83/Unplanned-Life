@@ -4,6 +4,7 @@ enum Habit: String, CaseIterable, Identifiable {
     case workout, read, drink, smoke, noSpend
 
     var id: String { rawValue }
+    var isNegative: Bool { self == .drink || self == .smoke }
 
     var label: String {
         switch self {
@@ -12,6 +13,44 @@ enum Habit: String, CaseIterable, Identifiable {
         case .drink: return "Drink"
         case .smoke: return "Smoke"
         case .noSpend: return "No Spend Day"
+        }
+    }
+}
+
+enum HabitColor: String, CaseIterable, Codable, Identifiable {
+    case teal, coral, orange, indigo, rose
+
+    var id: Self { self }
+}
+
+struct HabitAppearance: Codable, Equatable {
+    var names: [String: String] = [:]
+    var colors: [String: HabitColor] = [:]
+    var order = Habit.allCases.map(\.rawValue)
+
+    var habits: [Habit] {
+        let ordered = order.compactMap(Habit.init(rawValue:))
+        return Set(ordered).count == Habit.allCases.count && ordered.count == Habit.allCases.count
+            ? ordered : Habit.allCases
+    }
+
+    func name(for habit: Habit) -> String {
+        names[habit.rawValue] ?? habit.label
+    }
+
+    func swatch(for habit: Habit) -> HabitColor {
+        colors[habit.rawValue] ?? habit.defaultColor
+    }
+}
+
+extension Habit {
+    var defaultColor: HabitColor {
+        switch self {
+        case .workout: return .indigo
+        case .read: return .orange
+        case .drink: return .coral
+        case .smoke: return .coral
+        case .noSpend: return .rose
         }
     }
 }
@@ -115,9 +154,9 @@ struct DayOverride: Codable, Equatable {
     var windows: [DisplayWindow]?
 }
 
-struct DisplaySettings: Codable {
+struct DisplaySettings: Codable, Equatable {
     var look: String = "month"
-    var darkMode: Bool = true
+    var darkMode: Bool = false
     var displayOn: Bool = true
     var displayOnUntil: String?
     var defaultWindows: [DisplayWindow] = [
@@ -125,6 +164,22 @@ struct DisplaySettings: Codable {
         DisplayWindow(start: "10:00", end: "18:00", action: "off"),
     ]
     var dayOverrides: [String: DayOverride] = [:]
+    var habitAppearance: HabitAppearance?
+    var hideSmoke: Bool?
+    var showWallTasks: Bool?
+    var followPhoneTheme: Bool?
+    var phoneDarkMode: Bool?
+}
+
+struct AwayDay: Codable, Equatable {
+    let city: String
+
+    var label: String { city.isEmpty ? "Out of town" : "Out of town in \(city)" }
+}
+
+struct CalendarSnapshot {
+    var events: [CalendarEvent] = []
+    var yearEventDates: Set<String> = []
 }
 
 struct CalendarEvent: Identifiable, Codable {
@@ -186,6 +241,14 @@ enum EasternTime {
 
     static func monthLabel(_ date: Date) -> String {
         formatter("MMMM yyyy").string(from: date)
+    }
+
+    static func monthName(_ date: Date) -> String {
+        formatter("MMMM").string(from: date)
+    }
+
+    static func yearLabel(_ date: Date) -> String {
+        formatter("yyyy").string(from: date)
     }
 
     static func dayLabel(_ key: String) -> String {

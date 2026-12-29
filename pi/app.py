@@ -22,13 +22,15 @@ from flask import (
 )
 
 from cache import Cache
-from calendar_ics import events_by_date, fetch_events
+from calendar_ics import calendar_window, events_by_date, fetch_events
 from config import HABIT_LABELS, HABITS, cache_path, load_settings
 from display_power import (
+    WALL_LOOKS,
     apply_screen_state,
     default_display_settings,
     normalize_settings,
     screen_state,
+    validate_habit_appearance,
 )
 from firebase_sync import FirebaseSync
 from glance_feeds import fetch_arrivals, fetch_precipitation
@@ -71,9 +73,16 @@ def refresh_calendar() -> None:
     if not source:
         return
     try:
-        events = fetch_events(source, SETTINGS["timezone"], today_local())
+        today = today_local()
+        events = fetch_events(source, SETTINGS["timezone"], today)
+        start, end = (day.isoformat() for day in calendar_window(today))
+        year_prefix = f"{today.year:04d}-"
         snapshot = {
-            "events": events,
+            "events": [event for event in events
+                       if any(start <= day <= end for day in (event["dates"] or [event["start_date"]]))],
+            "yearEventDates": sorted({
+                day for event in events for day in event["dates"] if day.startswith(year_prefix)
+            }),
             "fetchedAt": now_local().isoformat(timespec="seconds"),
             "stale": False,
             "error": "",
@@ -96,12 +105,21 @@ def sync_settings() -> None:
         CACHE.set_json("display", FIREBASE.pull_settings())
 
 
-def sync_activity(since: str | None) -> str:
+def sync_habits(since: str | None) -> str:
     with STATE_LOCK:
         days, cursor = FIREBASE.pull_habits(since)
         CACHE.replace_days(days)
-        CACHE.set_json("open_tasks", FIREBASE.pull_tasks(open_only=True))
         return cursor
+
+
+def sync_open_tasks() -> None:
+    with STATE_LOCK:
+        CACHE.set_json("open_tasks", FIREBASE.pull_tasks(open_only=True))
+
+
+def sync_away_days() -> None:
+    with STATE_LOCK:
+        CACHE.set_json("away_days", FIREBASE.pull_away_days())
 
 
 def apply_display() -> None:
@@ -133,19 +151,28 @@ def firebase_loop() -> None:
     cursor = None
     last_activity = -60.0
     last_full = -21600.0
+    errors = {}
     while True:
         now = time.monotonic()
-        try:
-            sync_settings()
-            if now - last_activity >= 30:
-                full = cursor is None or now - last_full >= 21600
-                cursor = sync_activity(None if full else cursor)
-                last_activity = now
+        jobs = [("Settings", sync_settings)]
+        if now - last_activity >= 30:
+            last_activity = now
+            jobs.extend([("Tasks", sync_open_tasks), ("Travel", sync_away_days)])
+            full = cursor is None or now - last_full >= 21600
+            try:
+                cursor = sync_habits(None if full else cursor)
                 if full:
                     last_full = now
-            CACHE.set_json("firebase_error", "")
-        except Exception as exc:
-            CACHE.set_json("firebase_error", str(exc))
+                errors.pop("Habits", None)
+            except Exception as exc:
+                errors["Habits"] = str(exc)
+        for name, sync in jobs:
+            try:
+                sync()
+                errors.pop(name, None)
+            except Exception as exc:
+                errors[name] = str(exc)
+        CACHE.set_json("firebase_error", " · ".join(f"{name}: {error}" for name, error in errors.items()))
         time.sleep(8)
 
 
@@ -170,12 +197,9 @@ def listed_tasks(tasks: dict) -> list[dict]:
     )
 
 
-def wall_tasks(today: str) -> list[dict]:
+def wall_tasks() -> list[dict]:
     key = "open_tasks" if FIREBASE.enabled else "tasks"
-    return [
-        task for task in listed_tasks(CACHE.get_json(key, {}))
-        if not task["completed"] and task.get("dueDate") and task["dueDate"] <= today
-    ]
+    return [task for task in listed_tasks(CACHE.get_json(key, {})) if not task["completed"]]
 
 
 def save_day_changes(day: str, changes: dict) -> dict:
@@ -244,21 +268,30 @@ def glance_payload() -> dict:
     if precipitation and precipitation["date"] != now.astimezone(ZoneInfo("America/New_York")).date().isoformat():
         precipitation = None
     password = SETTINGS.get("dashboard_password")
-    kiosk = ipaddress.ip_address(request.remote_addr or "0.0.0.0").is_loopback
+    address = ipaddress.ip_address(request.remote_addr or "0.0.0.0")
+    kiosk = (getattr(address, "ipv4_mapped", None) or address).is_loopback
+    private_wall = kiosk or session.get("ok") or not password
     return {
         "subway": subway,
         "precipitation": precipitation,
-        "wallTasks": wall_tasks(today.isoformat()) if kiosk or session.get("ok") or not password else [],
+        "wallTasks": wall_tasks() if settings["showWallTasks"] and private_wall else [],
+        "wallTasksLocked": settings["showWallTasks"] and not private_wall,
+        "awayDays": CACHE.get_json("away_days", {}) if private_wall else {},
+        "yearEventDates": snap.get("yearEventDates") or [],
         "today": today.isoformat(),
         "now": now.isoformat(timespec="seconds"),
         "timezone": SETTINGS["timezone"],
         "month_label": today.strftime("%B %Y"),
         "look": settings["look"],
-        "darkMode": settings["darkMode"],
+        "darkMode": settings.get("phoneDarkMode", settings["darkMode"])
+        if settings["followPhoneTheme"] else settings["darkMode"],
+        "hideSmoke": settings["hideSmoke"],
+        "showWallTasks": settings["showWallTasks"],
         "displayOn": settings["displayOn"],
         "screen": screen_state(now, settings),
         "habits": list(HABITS),
         "habit_labels": HABIT_LABELS,
+        "habitAppearance": settings.get("habitAppearance"),
         "summary": summarize(days, today),
         "days": days,
         "weeks": month_cells(today, days),
@@ -296,7 +329,9 @@ def dashboard():
 
 @app.route("/api/glance")
 def api_glance():
-    return jsonify(glance_payload())
+    response = jsonify(glance_payload())
+    response.cache_control.no_store = True
+    return response
 
 
 @app.route("/api/dashboard")
@@ -362,6 +397,36 @@ def api_sleep(day):
     return jsonify(marks=marks)
 
 
+@app.route("/api/away/<day>", methods=["PUT"])
+@login_required
+def api_away_day(day):
+    body = request.get_json(silent=True)
+    try:
+        canonical_date(day)
+        if not isinstance(body, dict) or body.keys() - {"away", "city"} or type(body.get("away")) is not bool:
+            raise ValueError("Choose whether the day is out of town")
+        city = body.get("city", "")
+        if not isinstance(city, str) or len(city.strip()) > 80:
+            raise ValueError("Enter a city of up to 80 characters")
+        city = city.strip()
+        entry = {"city": city} if body["away"] else None
+        with STATE_LOCK:
+            days = CACHE.get_json("away_days", {})
+            if FIREBASE.enabled:
+                FIREBASE.save_away_day(day, entry)
+            if entry is None:
+                days.pop(day, None)
+            else:
+                days[day] = entry
+            CACHE.set_json("away_days", days)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        app.logger.exception("Out-of-town update failed")
+        return jsonify(error="Could not save the out-of-town day"), 503
+    return jsonify(awayDay=entry)
+
+
 @app.route("/api/tasks", methods=["GET"])
 @login_required
 def api_tasks():
@@ -424,6 +489,8 @@ def api_settings():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify(error="Expected display settings"), 400
+    if "look" in body and body["look"] not in WALL_LOOKS:
+        return jsonify(error="Choose Month calendar, Year calendar, or Habit board"), 400
     try:
         with STATE_LOCK:
             current = display_settings()
@@ -432,6 +499,15 @@ def api_settings():
                 if key in body:
                     current[key] = body[key]
                     fields.append(key)
+            for key in ("hideSmoke", "showWallTasks", "followPhoneTheme", "phoneDarkMode"):
+                if key in body:
+                    if type(body[key]) is not bool:
+                        raise ValueError("Expected a visibility setting")
+                    current[key] = body[key]
+                    fields.append(key)
+            if "habitAppearance" in body:
+                current["habitAppearance"] = validate_habit_appearance(body["habitAppearance"])
+                fields.append("habitAppearance")
             if "displayOn" in body:
                 current["displayOn"] = bool(body["displayOn"])
                 current["displayOnUntil"] = ""
@@ -472,8 +548,15 @@ def api_settings():
     except Exception:
         app.logger.exception("Display settings update failed")
         return jsonify(error="Could not save display settings"), 503
-    apply_display()
+    if {"displayOn", "displayOnUntil", "defaultWindows", "dayOverrides"}.intersection(fields):
+        apply_display()
     return jsonify(settings=saved, screen=screen_state(now_local(), saved), displayPower=dict(POWER))
+
+
+@app.route("/api/settings", methods=["GET"])
+@login_required
+def api_read_settings():
+    return jsonify(settings=display_settings())
 
 
 @app.route("/api/calendar/refresh", methods=["POST"])

@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <title>Unplanned Life · Sign in</title>
+  {% include "design_assets.html" %}
 </head>
 <body class="dash">
-  <main class="panel">
-    <h1>Habit calendar</h1>
+  <main class="panel sign-in">
+    <div class="brand">Unplanned Life</div>
+    <h1>Dashboard sign in</h1>
     <form method="post">
-      <label>Password <input type="password" name="password" autofocus></label>
-      <button type="submit">Open dashboards</button>
+      <label>Dashboard password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+      <button type="submit" class="primary">Sign in</button>
     </form>
-    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   </main>
 </body>
 </html>

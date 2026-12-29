@@ -3,152 +3,419 @@ import SwiftUI
 struct HabitsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var editingWorkout = false
+    @State private var addingTravel = false
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(EasternTime.dayLabel(store.today)) {
-                    HabitControls(day: store.today, showsSummary: true, editingWorkout: $editingWorkout)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    LifeHeader(title: "Today", subtitle: EasternTime.dayLabel(store.today))
+                    dailyProgress
+                    travelShortcut
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Habits").font(.lifeHeading).accessibilityAddTraits(.isHeader)
+                        VStack(spacing: 0) {
+                            HabitControls(day: store.today, cardRows: true, editingWorkout: $editingWorkout)
+                        }
+                        .lifeCard()
+                        Text("Use your own definition of a no-spend day.")
+                            .font(.lifeCaption)
+                            .foregroundStyle(LifeTheme.muted)
+                    }
+                    VStack(spacing: 1) {
+                        shortcut("Monthly Habit Overview", icon: "calendar") { HabitOverview() }
+                        shortcut("Tasks", icon: "checklist") { TasksView() }
+                        shortcut("Sleep", icon: "bed.double") { SleepView() }
+                    }
+                    .lifeCard()
                 }
-                Section {
-                    NavigationLink("Monthly Habit Overview") { HabitOverview() }
-                }
-                Text("Check Smoke if you smoked that day. Use your own definition of a No Spend Day.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                .padding(20)
             }
-            .navigationTitle("Habits")
+            .background(LifeTheme.background)
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { await store.refresh() }
             .sheet(isPresented: $editingWorkout) { WorkoutEditor(day: store.today) }
+            .sheet(isPresented: $addingTravel) {
+                TravelDayEditor(date: EasternTime.date(store.today) ?? .now)
+            }
         }
+    }
+
+    private var travelShortcut: some View {
+        Button {
+            addingTravel = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "airplane")
+                    .foregroundStyle(LifeTheme.awayInk)
+                    .frame(width: 37, height: 37)
+                    .background(LifeTheme.awayBackground, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Add travel day").font(.lifeLabel)
+                    if let trip = store.awayDays[store.today] {
+                        Text("Today · \(trip.label)")
+                            .font(.lifeCaption)
+                            .foregroundStyle(LifeTheme.awayInk)
+                    }
+                }
+                Spacer()
+                Image(systemName: "plus")
+                    .foregroundStyle(LifeTheme.awayInk)
+                    .accessibilityHidden(true)
+            }
+            .padding(12)
+            .contentShape(Rectangle())
+            .lifeCard(radius: 22)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var dailyProgress: some View {
+        let habits = store.visibleHabits.filter { !$0.isNegative }
+        let marks = store.marks(on: store.today)
+        let checked = habits.filter { marks.value(for: $0) }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Completed today").font(.lifeLabel)
+                Spacer()
+                Text("\(checked) / \(habits.count)").font(.lifeNumber(18))
+            }
+            HStack(spacing: 5) {
+                ForEach(habits) { habit in
+                    Capsule()
+                        .fill(marks.value(for: habit) ? store.habitAppearance.swatch(for: habit).fill : LifeTheme.border)
+                        .frame(height: 7)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .padding(17)
+        .background(LifeTheme.highlight, in: RoundedRectangle(cornerRadius: 28))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func shortcut<Destination: View>(
+        _ title: String, icon: String, @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+                .toolbar(.visible, for: .navigationBar)
+        } label: {
+            HStack(spacing: 10) {
+                Label(title, systemImage: icon).font(.lifeLabel)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote)
+                    .foregroundStyle(LifeTheme.muted)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 49)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
 private struct HabitControls: View {
     @EnvironmentObject private var store: AppStore
     let day: String
-    var showsSummary = false
+    var cardRows = false
     @Binding var editingWorkout: Bool
 
     var body: some View {
-        ForEach(Habit.allCases) { habit in
+        ForEach(store.visibleHabits) { habit in
             Toggle(isOn: Binding(
                 get: { store.marks(on: day).value(for: habit) },
                 set: { done in Task { await store.setHabit(habit, done: done, day: day) } }
             )) {
-                VStack(alignment: .leading) {
-                    Text(habit.label)
-                    if showsSummary, let summary = store.summaries[habit] {
-                        Text("Streak \(summary.streak) · Month \(summary.month) · Year \(summary.year)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    HabitIcon(habit: habit, swatch: store.habitAppearance.swatch(for: habit))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.habitAppearance.name(for: habit)).font(.lifeLabel)
+                        if habit.isNegative {
+                            Text(habit == .drink ? "Log if you drank alcohol" : "Log if you smoked")
+                                .font(.lifeCaption)
+                                .foregroundStyle(LifeTheme.negative)
+                        }
                     }
                 }
             }
+            .tint(habit.isNegative ? LifeTheme.negative : store.habitAppearance.swatch(for: habit).fill)
             .disabled(store.busy)
+            .padding(.vertical, cardRows ? 8 : 0)
+            .padding(.horizontal, cardRows ? 12 : 0)
             if habit == .workout && store.marks(on: day).value(for: .workout) {
                 Button {
                     editingWorkout = true
                 } label: {
                     LabeledContent("Workout Type", value: store.marks(on: day).workoutLabel)
+                        .font(.lifeCaption)
+                        .frame(minHeight: 48)
                 }
+                .padding(.horizontal, cardRows ? 12 : 0)
+            }
+            if cardRows && habit != store.visibleHabits.last {
+                Divider().padding(.horizontal, 12)
             }
         }
     }
 }
 
-private struct HabitOverview: View {
+struct HabitOverview: View {
+    private enum Period: String, CaseIterable, Identifiable {
+        case month = "Month", year = "Year"
+        var id: Self { self }
+    }
+
     @EnvironmentObject private var store: AppStore
     @State private var month = EasternTime.calendar.dateInterval(of: .month, for: Date())!.start
     @State private var selectedDay: SelectedDay?
+    @State private var period = Period.month
+    var showsHeader = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
-    private let colors: [Color] = [.orange, .blue, .cyan, .purple, .green]
+    private let miniColumns = Array(repeating: GridItem(.flexible(), spacing: 1), count: 7)
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                HStack {
-                    Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").padding(8) }
-                        .accessibilityLabel("Previous month")
-                    Spacer()
-                    Text(EasternTime.monthLabel(month)).font(.headline)
-                    Spacer()
-                    Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").padding(8) }
-                        .accessibilityLabel("Next month")
-                        .disabled(EasternTime.calendar.isDate(month, equalTo: Date(), toGranularity: .month))
-                }
-                LazyVGrid(columns: columns, spacing: 5) {
-                    ForEach(Array(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].enumerated()), id: \.offset) { _, label in
-                        Text(label).font(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
+                if showsHeader { LifeHeader(title: "Wall") }
+                Picker("Calendar view", selection: $period) {
+                    ForEach(Period.allCases) { period in
+                        Text(period.rawValue).tag(period)
                     }
-                    ForEach(0..<leadingDays, id: \.self) { _ in Color.clear.frame(height: 1) }
-                    ForEach(dates, id: \.self, content: dayCell)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), alignment: .leading)], spacing: 10) {
-                    ForEach(Array(Habit.allCases.enumerated()), id: \.element.id) { index, habit in
-                        Label {
-                            Text(habit.label)
-                        } icon: {
-                            Circle().fill(colors[index]).frame(width: 7, height: 7)
-                        }
-                        .font(.caption)
+                .pickerStyle(.segmented)
+                pager
+                if period == .month {
+                    monthGrid
+                } else {
+                    yearGrid
+                }
+                legend
+                NavigationLink {
+                    CalendarEventsView()
+                } label: {
+                    HStack {
+                        Label("Calendar events", systemImage: "calendar")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote)
                     }
+                    .font(.lifeLabel)
+                    .padding(16)
+                    .lifeCard()
                 }
             }
-            .padding()
+            .padding(20)
         }
-        .navigationTitle("Habit Overview")
+        .background(LifeTheme.background)
+        .navigationTitle("Wall")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
         .sheet(item: $selectedDay) { HabitDayEditor(day: $0.id) }
     }
 
-    private var leadingDays: Int {
+    private var pager: some View {
+        HStack {
+            Button { shift(-1) } label: {
+                Image(systemName: "chevron.left").frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("Previous \(period.rawValue.lowercased())")
+            Spacer()
+            Text(period == .month ? EasternTime.monthLabel(month) : EasternTime.yearLabel(month))
+                .font(.lifeHeading)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { shift(1) } label: {
+                Image(systemName: "chevron.right").frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("Next \(period.rawValue.lowercased())")
+        }
+    }
+
+    private var monthGrid: some View {
+        LazyVGrid(columns: columns, spacing: 5) {
+            ForEach(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], id: \.self) { label in
+                Text(label).font(.lifeCaption).foregroundStyle(LifeTheme.muted).accessibilityHidden(true)
+            }
+            ForEach(0..<leadingDays(in: month), id: \.self) { _ in Color.clear.frame(height: 1) }
+            ForEach(dates(in: month), id: \.self, content: dayCell)
+        }
+    }
+
+    private var yearGrid: some View {
+        let calendar = EasternTime.calendar
+        let start = calendar.dateInterval(of: .year, for: month)?.start ?? month
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 10)], spacing: 10) {
+            ForEach(0..<12) { offset in
+                if let date = calendar.date(byAdding: .month, value: offset, to: start) {
+                    yearMonth(date)
+                }
+            }
+        }
+    }
+
+    private func yearMonth(_ start: Date) -> some View {
+        let leading = leadingDays(in: start)
+        let days = dates(in: start)
+        let awayCount = days.filter { store.awayDays[EasternTime.key($0)] != nil }.count
+        let eventCount = days.filter { store.yearEventDates.contains(EasternTime.key($0)) }.count
+        return Button {
+            month = start
+            period = .month
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(EasternTime.monthName(start)).font(.lifeLabel)
+                LazyVGrid(columns: miniColumns, spacing: 1) {
+                    ForEach(0..<42) { index in
+                        if days.indices.contains(index - leading) {
+                            miniDay(days[index - leading])
+                        } else {
+                            Color.clear.frame(height: 17)
+                        }
+                    }
+                }
+            }
+            .padding(8)
+            .lifeCard(radius: 15)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(EasternTime.monthLabel(start))
+        .accessibilityValue("\(awayCount) days out of town, \(eventCount) days with calendar events")
+        .accessibilityHint("Open month")
+    }
+
+    private func miniDay(_ date: Date) -> some View {
+        let key = EasternTime.key(date)
+        let away = store.awayDays[key] != nil
+        let marks = store.marks(on: key)
+        let checked = store.visibleHabits.filter { marks.value(for: $0) }
+        let hasEvent = store.yearEventDates.contains(key)
+        return Text(EasternTime.calendar.component(.day, from: date).formatted())
+            .font(.lifeNumber(8, relativeTo: .caption2))
+            .foregroundStyle(away ? LifeTheme.awayInk : .primary)
+            .frame(maxWidth: .infinity, minHeight: 17)
+            .background(dayFill(key, away: away), in: RoundedRectangle(cornerRadius: 3))
+            .overlay {
+                RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(key == store.today ? HabitColor.teal.fill : .clear, lineWidth: 1)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                HStack(spacing: 1) {
+                    if hasEvent { Circle().fill(LifeTheme.muted).frame(width: 2.5, height: 2.5) }
+                    if checked.contains(where: { !$0.isNegative }) {
+                        Circle().fill(HabitColor.teal.fill).frame(width: 2.5, height: 2.5)
+                    }
+                    if checked.contains(where: \.isNegative) {
+                        Rectangle().fill(LifeTheme.negative).frame(width: 2.5, height: 2.5)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var legend: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), alignment: .leading)], spacing: 10) {
+            if period == .month {
+                ForEach(store.visibleHabits) { habit in
+                    Label {
+                        Text(store.habitAppearance.name(for: habit))
+                    } icon: {
+                        habitMark(habit, checked: true, size: 8)
+                    }
+                }
+            }
+            Label("Out of town", systemImage: "airplane")
+                .foregroundStyle(LifeTheme.awayInk)
+            if period == .year {
+                Label("Events", systemImage: "circle.fill").foregroundStyle(LifeTheme.muted)
+                Label("Completed", systemImage: "circle.fill").foregroundStyle(LifeTheme.tint)
+                Label("Logged", systemImage: "square.fill").foregroundStyle(LifeTheme.negative)
+            }
+        }
+        .font(.lifeCaption)
+        .padding(12)
+        .lifeCard()
+    }
+
+    private func leadingDays(in month: Date) -> Int {
         EasternTime.calendar.component(.weekday, from: month) - 1
     }
 
-    private var dates: [Date] {
+    private func dates(in month: Date) -> [Date] {
         let calendar = EasternTime.calendar
         let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
         return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: month) }
     }
 
-    private func shiftMonth(_ step: Int) {
-        if let date = EasternTime.calendar.date(byAdding: .month, value: step, to: month) {
+    private func shift(_ step: Int) {
+        if let date = EasternTime.calendar.date(byAdding: period == .month ? .month : .year, value: step, to: month) {
             month = date
         }
+    }
+
+    private func dayFill(_ day: String, away: Bool) -> Color {
+        if away { return LifeTheme.awayBackground }
+        return day == store.today ? LifeTheme.highlight : LifeTheme.panel
+    }
+
+    private func habitMark(_ habit: Habit, checked: Bool, size: CGFloat) -> some View {
+        let fill = habit.isNegative ? LifeTheme.negative : store.habitAppearance.swatch(for: habit).fill
+        return RoundedRectangle(cornerRadius: habit.isNegative && checked ? 1 : size / 2)
+            .fill(checked ? fill : LifeTheme.border)
+            .frame(width: size, height: size)
     }
 
     private func dayCell(_ date: Date) -> some View {
         let key = EasternTime.key(date)
         let marks = store.marks(on: key)
         let future = key > store.today
-        let checked = Habit.allCases.filter { marks.value(for: $0) }.map(\.label)
+        let habits = store.visibleHabits
+        let away = store.awayDays[key]
+        let checked = habits.filter { marks.value(for: $0) }.map { habit in
+            let name = store.habitAppearance.name(for: habit)
+            return habit.isNegative ? "\(name) logged" : name
+        }
+        let accessibility = [
+            away?.label,
+            future ? "Future date" : checked.joined(separator: ", "),
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         return Button {
             selectedDay = SelectedDay(id: key)
         } label: {
             VStack(spacing: 5) {
-                Text(EasternTime.calendar.component(.day, from: date).formatted())
-                    .font(.subheadline.monospacedDigit())
-                    .fontWeight(key == store.today ? .bold : .regular)
                 HStack(spacing: 2) {
-                    ForEach(Array(Habit.allCases.enumerated()), id: \.element.id) { index, habit in
-                        Circle()
-                            .fill(!future && marks.value(for: habit) ? colors[index] : Color.secondary.opacity(0.24))
-                            .frame(width: 4.5, height: 4.5)
+                    Text(EasternTime.calendar.component(.day, from: date).formatted())
+                        .font(.lifeNumber(12))
+                    if away != nil {
+                        Image(systemName: "airplane")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                }
+                HStack(spacing: 2) {
+                    if future {
+                        Spacer().frame(height: 4.5)
+                    } else {
+                        ForEach(habits) { habit in
+                            habitMark(habit, checked: marks.value(for: habit), size: 4.5)
+                        }
                     }
                 }
             }
+            .foregroundStyle(away != nil ? LifeTheme.awayInk : future ? LifeTheme.muted : .primary)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(key == store.today ? Color.accentColor.opacity(0.17) : Color.secondary.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 7))
+            .background(dayFill(key, away: away != nil), in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(key == store.today ? HabitColor.teal.fill : away != nil ? LifeTheme.awayBorder : LifeTheme.border,
+                                  lineWidth: key == store.today ? 2 : 1)
+            }
         }
         .buttonStyle(.plain)
-        .opacity(future ? 0.4 : 1)
-        .disabled(future)
-        .accessibilityLabel(EasternTime.dayLabel(key))
-        .accessibilityValue(future ? "Future date" : checked.isEmpty ? "No habits checked" : checked.joined(separator: ", "))
+        .accessibilityLabel(EasternTime.dayLabel(key) + (key == store.today ? ", today" : ""))
+        .accessibilityValue(accessibility)
+        .accessibilityHint("Open day")
     }
 }
 
@@ -165,13 +432,54 @@ private struct HabitDayEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                HabitControls(day: day, editingWorkout: $editingWorkout)
+                AwayDayControls(day: day, entry: store.awayDays[day])
+                if day <= store.today {
+                    Section("Habits") {
+                        HabitControls(day: day, editingWorkout: $editingWorkout)
+                    }
+                }
                 if !store.status.isEmpty { Text(store.status).foregroundStyle(.red) }
             }
+            .lifeListBackground()
             .navigationTitle(EasternTime.dayLabel(day))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $editingWorkout) { WorkoutEditor(day: day) }
+        }
+    }
+}
+
+private struct AwayDayControls: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var away: Bool
+    @State private var city: String
+    let day: String
+
+    init(day: String, entry: AwayDay?) {
+        self.day = day
+        _away = State(initialValue: entry != nil)
+        _city = State(initialValue: entry?.city ?? "")
+    }
+
+    var body: some View {
+        let trimmedCity = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        let entry = away ? AwayDay(city: trimmedCity) : nil
+        Section {
+            Toggle("Out of town", isOn: $away)
+            if away {
+                TextField("City (optional)", text: $city)
+                    .textInputAutocapitalization(.words)
+            }
+            Button("Save travel status") {
+                Task {
+                    if await store.saveAwayDay(day, away: away, city: away ? trimmedCity : "") {
+                        city = store.awayDays[day]?.city ?? ""
+                    }
+                }
+            }
+            .disabled(entry == store.awayDays[day] || store.busy || (away && trimmedCity.unicodeScalars.count > 80))
+        } header: {
+            Label("Travel", systemImage: "airplane")
         }
     }
 }
@@ -197,6 +505,7 @@ private struct WorkoutEditor: View {
                 }
                 if !store.status.isEmpty { Text(store.status).foregroundStyle(.red) }
             }
+            .lifeListBackground()
             .navigationTitle("Workout Details")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {

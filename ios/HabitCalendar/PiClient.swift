@@ -7,7 +7,7 @@ final class PiClient {
         self.config = config
     }
 
-    func login(password: String) async throws {
+    func login(password: String) async throws -> [String: Any] {
         var url = URLComponents()
         url.queryItems = [URLQueryItem(name: "password", value: password)]
         var request = URLRequest(url: endpoint("/login"))
@@ -15,7 +15,7 @@ final class PiClient {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
         _ = try await URLSession.shared.data(for: request)
-        _ = try await dashboard()
+        return try await dashboard()
     }
 
     func dashboard() async throws -> [String: Any] {
@@ -48,6 +48,17 @@ final class PiClient {
 
     func saveSettings(_ body: [String: Any]) async throws -> [String: Any] {
         try await request("/api/settings", method: "POST", body: body)
+    }
+
+    func loadSettings() async throws -> [String: Any] {
+        try await request("/api/settings")
+    }
+
+    func saveAwayDay(_ day: String, entry: AwayDay?) async throws {
+        _ = try await request("/api/away/\(day)", method: "PUT", body: [
+            "away": entry != nil,
+            "city": entry?.city ?? "",
+        ])
     }
 
     private func endpoint(_ path: String) -> URL {

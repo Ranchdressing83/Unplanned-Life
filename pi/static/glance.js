@@ -1,111 +1,214 @@
-function habitMarks(marks, labels, habits) {
-  return habits.filter((key) => marks && marks[key])
-    .map((key) => `${labels[key]} X`)
-    .join(" · ");
-}
-
 function eventHtml(event) {
   const time = event.all_day ? "All day" : [event.start, event.end].filter(Boolean).join("–");
   const bits = [time, event.location, event.description].filter(Boolean).join(" · ");
-  return `<div class="event"><div>${escapeHtml(event.title)}</div><div class="detail">${escapeHtml(bits)}</div></div>`;
+  return `<div class="event">
+    <div class="event-title" title="${escapeHtml(event.title)}">${escapeHtml(event.title)}</div>
+    <div class="detail" title="${escapeHtml(bits)}">${escapeHtml(bits)}</div>
+  </div>`;
 }
 
-function escapeHtml(value) {
-  return String(value || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function summaryLine(summary, labels, habits) {
-  return habits.map((key) => {
-    const item = summary[key] || { streak: 0, month: 0, year: 0 };
-    return `<div class="habit"><strong>${labels[key]}</strong>streak ${item.streak} · month ${item.month} · year ${item.year}</div>`;
+function habitSummaries(habits) {
+  return habits.map((habit) => {
+    const { streak, month, year } = habit.summary;
+    return `<div class="habit${habit.negative ? " negative-habit" : ""}">
+      ${habitIcon(habit)}
+      <div class="habit-info">
+        <strong>${habit.label}</strong>
+        <dl class="habit-metrics">
+          <div><dt>${habit.negative ? "Month logged" : "Month"}</dt><dd>${month}</dd></div>
+          ${habit.negative ? "" : `<div><dt>Streak</dt><dd>${streak}</dd></div>`}
+          <div><dt>${habit.negative ? "Year logged" : "Year"}</dt><dd>${year}</dd></div>
+        </dl>
+      </div>
+    </div>`;
   }).join("");
 }
 
-function monthView(data) {
-  const head = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => `<th>${d}</th>`).join("");
+function habitDot(habit, done, inactive = false, date = "") {
+  const status = habit.negative ? (done ? "logged" : "unlogged") : (done ? "checked" : "unchecked");
+  const label = `${date ? date + " · " : ""}${habit.label}: ${status}`;
+  return `<span class="habit-dot${done ? " checked" : ""}${habit.negative ? " negative-dot" : ""}" data-color="${habit.color}" data-habit="${habit.key}"
+    ${inactive ? 'aria-hidden="true"' : `role="img" aria-label="${label}" title="${label}"`}></span>`;
+}
+
+function monthView(data, habits) {
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const head = weekdays.map((day) => `<th scope="col">${day}</th>`).join("");
   const rows = data.weeks.map((week) => {
     const cells = week.map((cell) => {
-      const cls = [cell.in_month ? "" : "out", cell.is_today ? "today" : ""].join(" ");
-      const marks = habitMarks(cell.marks, data.habit_labels, data.habits);
+      const away = data.awayDays?.[cell.date];
+      const awayLabel = away ? escapeHtml(away.city || "Out of town") : "";
+      const classes = ["day-card", cell.in_month ? "" : "out", cell.is_today ? "today" : "", away ? "away" : ""].join(" ");
+      const marks = habits.map((habit) => {
+        const done = Boolean(cell.marks?.[habit.key]);
+        return habitDot(habit, done, !done && (!cell.in_month || cell.date > data.today));
+      }).join("");
       const events = (cell.events || []).map(eventHtml).join("");
-      return `<td class="${cls}"><div class="daynum">${cell.day}</div><div class="marks">${marks}</div>${events}</td>`;
+      return `<td class="${classes}" ${cell.is_today ? 'aria-current="date"' : ""}>
+        <div class="day-header">
+          <time class="daynum" datetime="${cell.date}" aria-label="${formatDay(cell.date, { dateStyle: "long" })}">
+            ${String(cell.day).padStart(2, "0")}
+          </time>
+          ${cell.is_today ? '<span class="today-tag">Today</span>' : ""}
+        </div>
+        <div class="marks">${marks}</div>
+        ${away ? `<div class="away-tag" title="Out of town · ${awayLabel}">${awayLabel}</div>` : ""}
+        ${events ? `<div class="day-events">${events}</div>` : ""}
+      </td>`;
     }).join("");
     return `<tr>${cells}</tr>`;
   }).join("");
-  return `<table class="month"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="month" data-weeks="${data.weeks.length}" aria-label="${escapeHtml(data.month_label)} calendar">
+    <thead><tr>${head}</tr></thead><tbody>${rows}</tbody>
+  </table>`;
 }
 
-function habitsView(data) {
-  const monthDays = data.weeks.flat().filter((cell) => cell.in_month);
-  const rows = data.habits.map((key) => {
-    const xs = monthDays.map((cell) => (cell.marks && cell.marks[key] ? "X" : "·")).join(" ");
-    const item = data.summary[key];
-    return `<div class="board-row"><strong>${data.habit_labels[key]}</strong> streak ${item.streak} · month ${item.month} · year ${item.year}<div class="xs">${xs}</div></div>`;
+function yearView(data, habits) {
+  const year = Number(data.today.slice(0, 4));
+  const eventDates = new Set(data.yearEventDates || []);
+  const months = Array.from({ length: 12 }, (_, month) => {
+    const start = new Date(Date.UTC(year, month, 1));
+    const length = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const name = formatDay(start, { month: "long" });
+    const days = Array.from({ length: 42 }, (_, index) => {
+      const day = index - start.getUTCDay() + 1;
+      if (day < 1 || day > length) return '<span aria-hidden="true"></span>';
+      const date = new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
+      const away = data.awayDays?.[date];
+      const hasEvents = eventDates.has(date);
+      const marks = data.days?.[date] || {};
+      const checked = habits.filter((habit) => marks[habit.key]);
+      const details = [
+        formatDay(date, { dateStyle: "long" }),
+        away ? escapeHtml(away.city ? `Out of town in ${away.city}` : "Out of town") : "",
+        hasEvents ? "Calendar events" : "",
+        ...checked.map((habit) => `${habit.label} ${habit.negative ? "logged" : "completed"}`),
+      ].filter(Boolean).join(" · ");
+      const classes = ["year-day", away ? "away" : "", date === data.today ? "today" : ""].join(" ");
+      const dots = checked.length
+        ? habits.map((habit) => habitDot(habit, Boolean(marks[habit.key]), true)).join("")
+        : "";
+      return `<time class="${classes}" datetime="${date}" title="${details}" aria-label="${details}"
+        ${date === data.today ? 'aria-current="date"' : ""}>
+        <span>${day}</span>
+        <span class="year-marks" aria-hidden="true">${dots}</span>
+        ${hasEvents ? '<span class="year-event" aria-hidden="true"></span>' : ""}
+      </time>`;
+    }).join("");
+    return `<section class="year-month" aria-label="${name}"><h2>${name}</h2>
+      <div class="year-days"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>${days}</div>
+    </section>`;
   }).join("");
-  return `<div class="board">${rows}</div>`;
+  return `<div class="year-calendar" aria-label="${year} calendar">${months}</div>`;
+}
+
+function yearKey(habits) {
+  const items = habits.map((habit) => `<div>
+    ${habitDot(habit, true, true)}<span>${habit.label}</span>
+    <strong aria-label="${habit.summary.year} days ${habit.negative ? "logged" : "completed"}">${habit.summary.year}</strong>
+  </div>`).join("");
+  return `<section class="year-key" aria-label="Yearly habit totals and calendar legend">
+    ${items}
+    <div><span class="year-away-key" aria-hidden="true"></span>Out of town</div>
+    <div><span class="year-event" aria-hidden="true"></span>Calendar event</div>
+  </section>`;
+}
+
+function habitsView(data, habits) {
+  const days = data.weeks.flat().filter((cell) => cell.in_month);
+  const headers = days.map((cell) => `<span class="${cell.is_today ? "board-today" : ""}">${cell.day}</span>`).join("");
+  const rows = habits.map((habit) => {
+    const dots = days.map((cell) => {
+      const date = formatDay(cell.date, { month: "short", day: "numeric" });
+      const done = Boolean(cell.marks?.[habit.key]);
+      return habitDot(habit, done, !done && cell.date > data.today, date);
+    }).join("");
+    return `<div class="board-row">
+      <strong>${habit.label}</strong>
+      <div class="board-days">${dots}</div>
+    </div>`;
+  }).join("");
+  return `<section class="board" aria-label="Monthly habit board" style="--day-count: ${days.length}">
+    <div class="board-row board-header" aria-hidden="true"><span>Day</span><div class="board-days">${headers}</div></div>
+    ${rows}
+  </section>`;
 }
 
 function subwayHtml(subway, now) {
   const seconds = Date.parse(now) / 1000;
   const times = subway?.times.filter((time) => time >= seconds) || [];
-  const text = !subway
-    ? "Live arrivals unavailable"
-    : times.length
-      ? times.map((time) => time - seconds < 60 ? "Due" : `${Math.ceil((time - seconds) / 60)} min`).join(" · ")
-      : "No upcoming live predictions";
-  return `<div class="subway"><span class="train-bullet">F</span>
-    <div><strong>East Broadway · Uptown</strong><div class="arrivals">${text}</div></div></div>`;
+  const arrivals = times.map((time) => time - seconds < 60 ? "Due" : `${Math.ceil((time - seconds) / 60)} min`);
+  const text = arrivals.length ? arrivals.join(" · ") : subway ? "No upcoming predictions" : "Arrivals unavailable";
+  return `<div class="glance-card">
+    <span class="train-bullet">F</span>
+    <div><span class="eyebrow">East Broadway · Uptown</span><strong class="arrivals">${text}</strong></div>
+  </div>`;
 }
 
 function precipitationHtml(forecast) {
-  if (!forecast) return "Manhattan · Forecast unavailable";
-  return `Manhattan · ${forecast.types.length ? escapeHtml(forecast.types.join(" and ")) + " forecast today" : "No precipitation forecast today"}`;
+  const text = !forecast ? "Forecast unavailable"
+    : forecast.types.length ? `${escapeHtml(forecast.types.join(" and "))} forecast today` : "No precipitation today";
+  return `<div class="glance-card">
+    <span class="weather-icon">${icon(forecast?.types.length ? "cloud-rain" : "cloud-sun")}</span>
+    <div><span class="eyebrow">Manhattan</span><strong>${text}</strong></div>
+  </div>`;
 }
 
 function wallTasksHtml(tasks, today, now) {
-  if (!tasks.length) return "";
-  const perPage = Math.max(2, Math.floor((window.innerHeight - 275) / 52));
+  if (!tasks.length) {
+    return `<aside class="wall-tasks" aria-label="Tasks">
+      <h2>${icon("list-todo")} Tasks</h2>
+      <p class="muted">No open tasks</p>
+    </aside>`;
+  }
+  const perPage = Math.max(2, Math.floor((window.innerHeight - 360) / 52));
   const pages = Math.ceil(tasks.length / perPage);
   const page = Math.floor(Date.parse(now) / 10000) % pages;
   const visible = tasks.slice(page * perPage, (page + 1) * perPage);
   const groups = [
-    ["Overdue", visible.filter((task) => task.dueDate < today)],
-    ["Due Today", visible.filter((task) => task.dueDate === today)],
+    ["Overdue", visible.filter((task) => task.dueDate && task.dueDate < today)],
+    ["Due today", visible.filter((task) => task.dueDate === today)],
+    ["Upcoming", visible.filter((task) => task.dueDate && task.dueDate > today)],
+    ["No due date", visible.filter((task) => !task.dueDate)],
   ];
   return `<aside class="wall-tasks" aria-label="Tasks">
+    <h2>${icon("list-todo")} Tasks</h2>
     ${groups.filter(([, items]) => items.length).map(([label, items]) => `
-      <section><h2>${label}</h2><ul>${items.map((task) => `<li>${escapeHtml(task.title)}</li>`).join("")}</ul></section>
+      <section><h3 class="eyebrow">${label}</h3><ul>${items.map((task) =>
+        `<li><div><span title="${escapeHtml(task.title)}">${escapeHtml(task.title)}</span>
+        ${task.dueDate && task.dueDate !== today ? `<time datetime="${task.dueDate}">${formatDay(task.dueDate, { month: "short", day: "numeric" })}</time>` : ""}
+        </div></li>`).join("")}</ul></section>
     `).join("")}
     ${pages > 1 ? `<div class="muted task-page">${page + 1} / ${pages}</div>` : ""}
   </aside>`;
 }
 
 function render(data) {
-  const stale = data.calendar_stale ? `<div class="stale">calendar out of date</div>` : "";
-  const missing = data.calendar_configured ? "" : `<div class="muted">calendar feed not set</div>`;
-  const body = data.look === "habits" ? habitsView(data) : monthView(data);
-  const tasks = wallTasksHtml(data.wallTasks || [], data.today, data.now);
-  const overlay = data.screen === "off"
-    ? `<div class="screen-off"></div>`
-    : data.screen === "dim"
-      ? `<div class="screen-dim"></div>`
-      : "";
+  document.body.dataset.theme = data.darkMode ? "dark" : "light";
+  const habits = habitsFor(data);
+  const stale = data.calendar_stale ? '<span class="stale">Calendar out of date</span>' : "";
+  const missing = data.calendar_configured ? "" : '<span class="muted">Calendar feed not set</span>';
+  const isYear = data.look === "year";
+  const body = isYear ? yearView(data, habits) : data.look === "habits" ? habitsView(data, habits) : monthView(data, habits);
+  const tasks = data.showWallTasks !== false && !data.wallTasksLocked
+    ? wallTasksHtml(data.wallTasks || [], data.today, data.now)
+    : "";
+  const shaded = data.screen === "off" || data.screen === "dim";
+  const date = formatDay(data.today, { weekday: "long", month: "long", day: "numeric" });
   document.getElementById("app").innerHTML = `
-    ${overlay}
-    <div class="wrap">
+    ${shaded ? `<div class="screen-${data.screen}" aria-hidden="true"></div>` : ""}
+    <div class="wrap${isYear ? " year-view" : ""}">
       <header class="top">
         <div>
-          <h1>${escapeHtml(data.month_label)}</h1>
-          <div class="muted">${escapeHtml(data.today)} · ${escapeHtml(data.timezone)}</div>
-          <div class="forecast">${precipitationHtml(data.precipitation)}</div>
+          <div class="brand"><img class="brand-logo" src="/static/unplanned-life-logo.png" width="32" height="32" alt=""> Unplanned Life</div>
+          <h1>${isYear ? data.today.slice(0, 4) : escapeHtml(data.month_label)}</h1>
+          <div class="wall-date"><time datetime="${data.today}">${date}</time>${stale}${missing}
+            ${data.wallTasksLocked ? '<a href="/login">Sign in to view tasks</a>' : ""}
+          </div>
         </div>
-        ${subwayHtml(data.subway, data.now)}
+        <div class="glance-feeds">${precipitationHtml(data.precipitation)}${subwayHtml(data.subway, data.now)}</div>
       </header>
-      <div class="habits">${summaryLine(data.summary, data.habit_labels, data.habits)}</div>
-      ${stale}${missing}
+      ${isYear ? yearKey(habits) : `<section class="habits" style="--habit-count: ${habits.length}" aria-label="Habit totals">${habitSummaries(habits)}</section>`}
       <div class="wall-content${tasks ? " with-tasks" : ""}">
         <main class="wall-calendar">${body}</main>
         ${tasks}
@@ -115,13 +218,16 @@ function render(data) {
 
 async function tick() {
   try {
-    const response = await fetch("/api/glance");
-    const data = await response.json();
-    render(data);
-  } catch (err) {
-    document.getElementById("app").textContent = "Glance unavailable";
+    const response = await fetch("/api/glance", { cache: "no-store" });
+    if (!response.ok) throw new Error("Could not load the wall");
+    render(await response.json());
+  } catch {
+    const app = document.getElementById("app");
+    if (!app.querySelector(".wrap")) {
+      app.innerHTML = '<p class="empty wall-empty" role="status">Wall display unavailable</p>';
+    }
   }
 }
 
 tick();
-setInterval(tick, 10000);
+setInterval(tick, 5000);

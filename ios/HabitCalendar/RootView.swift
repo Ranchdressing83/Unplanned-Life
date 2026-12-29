@@ -3,30 +3,45 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if store.signedIn {
             TabView {
                 HabitsView()
-                    .tabItem { Label("Habits", systemImage: "checkmark.square") }
-                TasksView()
-                    .tabItem { Label("Tasks", systemImage: "list.bullet") }
-                SleepView()
-                    .tabItem { Label("Sleep", systemImage: "bed.double") }
-                CalendarView()
-                    .tabItem { Label("Calendar", systemImage: "calendar") }
+                    .tabItem { Label("Home", image: "house") }
+                NavigationStack {
+                    HabitOverview(showsHeader: true)
+                        .toolbar(.hidden, for: .navigationBar)
+                }
+                .tabItem { Label("Wall", image: "calendar") }
+                StatsView()
+                    .tabItem { Label("Stats", image: "chart-no-axes-column") }
                 SettingsView()
-                    .tabItem { Label("Settings", systemImage: "gear") }
+                    .tabItem { Label("Settings", image: "settings") }
             }
             .task {
                 await store.refresh()
+                await store.reportPhoneTheme(isDark: colorScheme == .dark)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(30))
-                    if !Task.isCancelled { store.updateDate() }
+                    if !Task.isCancelled {
+                        store.updateDate()
+                        await store.refreshDisplaySettings()
+                        await store.syncPhoneTheme()
+                    }
                 }
             }
+            .onChange(of: colorScheme) { scheme in
+                Task { await store.reportPhoneTheme(isDark: scheme == .dark) }
+            }
             .onChange(of: scenePhase) { phase in
-                if phase == .active { Task { await store.refresh() } }
+                if phase == .active {
+                    Task {
+                        await store.refresh()
+                        await store.reportPhoneTheme(isDark: colorScheme == .dark)
+                    }
+                }
             }
             .alert("Unplanned Life", isPresented: Binding(
                 get: { !store.status.isEmpty },
@@ -73,36 +88,42 @@ struct SignInView: View {
                     Text(store.status).foregroundStyle(.red)
                 }
             }
-            .navigationTitle("Habits")
+            .lifeListBackground()
+            .navigationTitle("Unplanned Life")
         }
     }
 }
 
-struct CalendarView: View {
+struct CalendarEventsView: View {
     @EnvironmentObject private var store: AppStore
 
     var body: some View {
-        NavigationStack {
-            List(store.events) { event in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(event.title).font(.headline)
-                    Text(event.all_day ? "\(event.start_date) all day" : "\(event.start_date) \(event.start)")
-                        .font(.subheadline)
-                    if !event.location.isEmpty { Text(event.location) }
-                    if !event.description.isEmpty { Text(event.description).font(.footnote) }
-                }
+        List {
+            if store.events.isEmpty {
+                Text("No calendar events").font(.lifeBody).foregroundStyle(LifeTheme.muted)
             }
-            .navigationTitle(EasternTime.monthLabel)
-            .refreshable { await store.refresh() }
+            ForEach(store.events) { event in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(event.title).font(.lifeLabel)
+                    Text(event.all_day ? "\(event.start_date) all day" : "\(event.start_date) \(event.start)")
+                        .font(.lifeCaption)
+                        .foregroundStyle(LifeTheme.muted)
+                    if !event.location.isEmpty { Text(event.location).font(.lifeBody) }
+                    if !event.description.isEmpty { Text(event.description).font(.lifeCaption) }
+                }
+                .listRowBackground(LifeTheme.panel)
+            }
         }
+        .lifeListBackground()
+        .navigationTitle("Calendar Events")
+        .toolbar(.visible, for: .navigationBar)
+        .refreshable { await store.refresh() }
     }
 }
 
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var mode = "default"
-    @State private var look = "month"
-    @State private var darkMode = true
     @State private var firstStart = "00:00"
     @State private var firstEnd = "07:00"
     @State private var secondStart = "10:00"
@@ -111,6 +132,23 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    LifeHeader(title: "Settings")
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                Section("Habits") {
+                    Toggle("Hide Smoke", isOn: Binding(
+                        get: { store.settings.hideSmoke == true },
+                        set: { value in Task { await store.setHideSmoke(value) } }
+                    ))
+                    NavigationLink {
+                        HabitAppearanceView(appearance: store.habitAppearance)
+                    } label: {
+                        Label("Names, colors, and order", systemImage: "slider.horizontal.3")
+                    }
+                    .frame(minHeight: 48)
+                }
                 Section("Display Power") {
                     Text(powerStatus)
                         .foregroundStyle(.secondary)
@@ -121,14 +159,35 @@ struct SettingsView: View {
                         Text(store.powerMessage).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Section("Appearance") {
-                    Toggle("Dark mode", isOn: $darkMode)
-                    Picker("Look", selection: $look) {
+                Section {
+                    Toggle("Match iPhone appearance", isOn: Binding(
+                        get: { store.settings.followPhoneTheme != false },
+                        set: { store.updateWallAppearance(followPhoneTheme: $0) }
+                    ))
+                    if store.settings.followPhoneTheme == false {
+                        Toggle("Dark mode", isOn: Binding(
+                            get: { store.settings.darkMode },
+                            set: { store.updateWallAppearance(darkMode: $0) }
+                        ))
+                    }
+                    Toggle("Show tasks on wall", isOn: Binding(
+                        get: { store.settings.showWallTasks != false },
+                        set: { store.updateWallAppearance(showTasks: $0) }
+                    ))
+                    Picker("Look", selection: Binding(
+                        get: { store.settings.look },
+                        set: { store.updateWallAppearance(look: $0) }
+                    )) {
                         Text("Month calendar").tag("month")
+                        Text("Year calendar").tag("year")
                         Text("Habit board").tag("habits")
                     }
-                    Button("Save Appearance") {
-                        Task { await store.saveAppearance(look: look, darkMode: darkMode) }
+                } header: {
+                    Text("Wall Appearance")
+                } footer: {
+                    if !store.wallAppearanceMessage.isEmpty {
+                        Text(store.wallAppearanceMessage)
+                            .accessibilityAddTraits(.updatesFrequently)
                     }
                 }
                 Section("Today's hours") {
@@ -154,12 +213,12 @@ struct SettingsView: View {
                     }
                 }
             }
+            .font(.lifeBody)
+            .lifeListBackground()
             .disabled(store.busy)
-            .navigationTitle("Settings")
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear(perform: loadSettings)
             .onChange(of: store.settings.dayOverrides) { _ in loadSettings() }
-            .onChange(of: store.settings.look) { look = $0 }
-            .onChange(of: store.settings.darkMode) { darkMode = $0 }
             .refreshable { await store.refresh() }
         }
     }
@@ -174,8 +233,6 @@ struct SettingsView: View {
     }
 
     private func loadSettings() {
-        look = store.settings.look
-        darkMode = store.settings.darkMode
         let override = store.settings.dayOverrides[store.today]
         mode = override?.mode ?? "default"
         let windows = override?.windows ?? store.settings.defaultWindows

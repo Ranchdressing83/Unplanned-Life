@@ -1,10 +1,18 @@
 # Unplanned Life
 
-The iPhone app manages tasks, habits, sleep, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks due today or overdue, Manhattan’s daily precipitation forecast, and the next two uptown F arrivals at East Broadway.
+The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s daily precipitation forecast, and the next two uptown F arrivals at East Broadway.
 
 Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, and later edits: [SETUP.md](SETUP.md).
 
-Time zone is Eastern (`America/New_York`). Habits are Workout, Read, Drink, Smoke, and No Spend Day. A checked Smoke box means smoked that day. Check No Spend Day using your own definition. Edit past marks from **Habits → Monthly Habit Overview**. Log optional workout details after checking Workout. Sleep entries use the wake-up date, and the seven-day average uses the nights with entries.
+Time zone is Eastern (`America/New_York`). Log Drink and Smoke on days you drank alcohol or smoked. **Stats** counts those occurrences separately from completed habits. Check No Spend Day using your own definition. Edit past marks from **Wall** or **Home → Monthly Habit Overview**. Log optional workout details after checking Workout. Sleep entries use the wake-up date, and the seven-day average uses the nights with entries.
+
+Use **Settings → Hide Smoke** to hide the habit across both interfaces with its history retained. Use **Settings → Names, colors, and order** to customize the visible habits.
+
+Use **Home → Add travel day** to pick a date and enter an optional city. You can also open a date on the iPhone Wall tab to edit its travel status.
+
+On the iPhone, **Settings → Wall Appearance → Look → Year calendar** switches the Raspberry Pi wall to twelve months with individual habit marks and purple travel dates. **Show tasks on wall** toggles the sidebar and gives the calendar the full width when off. These settings save when changed. Password-protected walls show tasks and travel on the Pi kiosk and in signed-in browsers.
+
+Deploy the updated Firestore rules before using the new syncing settings and travel days with Firebase.
 
 ## What is in this repo
 
