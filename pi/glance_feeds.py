@@ -71,6 +71,13 @@ def fetch_arrivals(now: int) -> dict:
     return {"asOf": feed.header.timestamp, "times": arrival_times(feed, now)}
 
 
+def rounded_fahrenheit(value) -> int | None:
+    if value is None:
+        return None
+    number = float(value)
+    return int(number + 0.5) if number >= 0 else int(number - 0.5)
+
+
 def precipitation_types(daily: dict, day: str) -> list[str]:
     index = daily["time"].index(day)
     total, rain, showers, snow, code = (
@@ -100,6 +107,19 @@ def weather_label(code: int) -> str:
     return WEATHER_LABELS.get(int(code), "FORECAST")
 
 
+def daily_temperatures(payload: dict, day: str) -> dict:
+    daily = payload.get("daily") or {}
+    try:
+        index = daily["time"].index(day)
+        high = rounded_fahrenheit((daily.get("temperature_2m_max") or [None])[index])
+        low = rounded_fahrenheit((daily.get("temperature_2m_min") or [None])[index])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return {}
+    if high is None or low is None:
+        return {}
+    return {"high": high, "low": low}
+
+
 def current_conditions(payload: dict, day: str) -> dict:
     current = payload.get("current") or {}
     daily = payload.get("daily") or {}
@@ -112,10 +132,11 @@ def current_conditions(payload: dict, day: str) -> dict:
             current["wind_direction_10m"],
             daily["precipitation_probability_max"][index],
         )
-        if any(value is None for value in (temperature, code, wind, direction, chance)):
+        temperature = rounded_fahrenheit(temperature)
+        if temperature is None or any(value is None for value in (code, wind, direction, chance)):
             return {}
         return {
-            "temperature": round(float(temperature)),
+            "temperature": temperature,
             "weatherCode": int(code),
             "condition": weather_label(int(code)),
             "windMph": round(float(wind)),
@@ -128,6 +149,7 @@ def current_conditions(payload: dict, day: str) -> dict:
 
 def forecast_from_response(payload: dict, day: str) -> dict:
     forecast = {"date": day, "types": precipitation_types(payload["daily"], day)}
+    forecast.update(daily_temperatures(payload, day))
     forecast.update(current_conditions(payload, day))
     return forecast
 
@@ -143,7 +165,7 @@ def fetch_precipitation(day: str) -> dict:
             "temperature_unit": "fahrenheit",
             "wind_speed_unit": "mph",
             "current": "temperature_2m,weather_code,wind_speed_10m,wind_direction_10m",
-            "daily": "precipitation_sum,rain_sum,showers_sum,snowfall_sum,weather_code,precipitation_probability_max",
+            "daily": "precipitation_sum,rain_sum,showers_sum,snowfall_sum,weather_code,precipitation_probability_max,temperature_2m_max,temperature_2m_min",
         },
         timeout=8,
     )

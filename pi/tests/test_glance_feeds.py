@@ -1,7 +1,14 @@
 import pytest
 from google.transit import gtfs_realtime_pb2 as gtfs
 
-from glance_feeds import arrival_times, current_conditions, precipitation_types, weather_label, wind_compass
+from glance_feeds import (
+    arrival_times,
+    current_conditions,
+    forecast_from_response,
+    precipitation_types,
+    weather_label,
+    wind_compass,
+)
 
 
 def test_arrivals_filter_track_route_trip_status_and_age():
@@ -79,3 +86,36 @@ def test_current_weather_maps_label_compass_and_chance():
     }
     payload["current"]["temperature_2m"] = None
     assert current_conditions(payload, "2026-12-29") == {}
+
+
+def test_forecast_includes_rounded_fahrenheit_temperature():
+    payload = {
+        "current": {
+            "temperature_2m": 39.3,
+            "weather_code": 51,
+            "wind_speed_10m": 8.2,
+            "wind_direction_10m": 90,
+        },
+        "daily": {
+            "time": ["2026-12-29"],
+            "precipitation_sum": [0.4],
+            "rain_sum": [0.4],
+            "showers_sum": [0],
+            "snowfall_sum": [0],
+            "weather_code": [51],
+            "precipitation_probability_max": [60],
+            "temperature_2m_max": [42.5],
+            "temperature_2m_min": [37.4],
+        },
+    }
+    forecast = forecast_from_response(payload, "2026-12-29")
+    assert forecast["types"] == ["Rain"]
+    assert forecast["temperature"] == 39
+    assert forecast["high"] == 43
+    assert forecast["low"] == 37
+    assert forecast["condition"] == "DRIZZLE"
+    payload["current"]["temperature_2m"] = None
+    incomplete = forecast_from_response(payload, "2026-12-29")
+    assert incomplete["types"] == ["Rain"]
+    assert incomplete["high"] == 43
+    assert "temperature" not in incomplete

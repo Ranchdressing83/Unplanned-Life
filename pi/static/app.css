@@ -101,6 +101,7 @@ body.glance { height: 100vh; overflow: hidden; }
 }
 .glance-card .eyebrow { display: block; color: var(--muted); font-size: clamp(.65rem, .82vw, .86rem); }
 .glance-card strong { display: block; margin-top: 3px; font-size: clamp(.95rem, 1.45vw, 1.45rem); line-height: 1.2; }
+.glance-card .weather-detail { display: block; margin-top: 2px; color: var(--muted); font-size: clamp(.7rem, .9vw, .92rem); line-height: 1.25; }
 .glance-card .arrivals { font-family: var(--mono); }
 .weather-icon, .train-bullet {
   display: grid;

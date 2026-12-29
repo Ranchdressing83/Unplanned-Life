@@ -148,9 +148,18 @@ function subwayHtml(subway, now) {
 function precipitationHtml(forecast) {
   const text = !forecast ? "Forecast unavailable"
     : forecast.types.length ? `${escapeHtml(forecast.types.join(" and "))} forecast today` : "No precipitation today";
+  const temperature = Number.isFinite(forecast?.temperature) ? `${forecast.temperature}°` : "";
+  const range = Number.isFinite(forecast?.high) && Number.isFinite(forecast?.low)
+    ? `H ${forecast.high}° · L ${forecast.low}°`
+    : "";
+  const detail = [text, range].filter(Boolean).join(" · ");
   return `<div class="glance-card">
     <span class="weather-icon">${icon(forecast?.types.length ? "cloud-rain" : "cloud-sun")}</span>
-    <div><span class="eyebrow">Manhattan</span><strong>${text}</strong></div>
+    <div>
+      <span class="eyebrow">Manhattan</span>
+      <strong>${temperature || text}</strong>
+      ${temperature ? `<span class="weather-detail">${detail}</span>` : ""}
+    </div>
   </div>`;
 }
 
