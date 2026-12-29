@@ -183,8 +183,113 @@ function wallTasksHtml(tasks, today, now) {
   </aside>`;
 }
 
+function clockParts(now, timezone) {
+  const instant = new Date(now);
+  const zone = timezone || "America/New_York";
+  return {
+    time: new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone,
+    }).format(instant),
+    day: new Intl.DateTimeFormat("en-US", {
+      weekday: "long", month: "long", day: "numeric", timeZone: zone,
+    }).format(instant),
+  };
+}
+
+function weatherIconName(code) {
+  if (code === 0 || code === 1) return "sun";
+  if (code === 2) return "cloud-sun";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "cloud-snow";
+  if ([95, 96, 99].includes(code)) return "cloud-lightning";
+  if (code >= 51) return "cloud-rain";
+  if (code == null) return "cloud";
+  return "cloud";
+}
+
+function trainToken(time, now) {
+  if (time == null) return "—";
+  const remain = time - Date.parse(now) / 1000;
+  if (remain < 60) return "Due";
+  return String(Math.ceil(remain / 60)).padStart(2, "0");
+}
+
+function clockWeatherHtml(forecast) {
+  if (!forecast || forecast.temperature == null) {
+    return `<article class="clock-card" aria-label="Manhattan weather">
+      <div class="clock-weather">
+        <span class="clock-weather-icon">${icon("cloud")}</span>
+        <div>
+          <strong class="clock-temp">—</strong>
+          <div class="clock-condition">Forecast unavailable</div>
+        </div>
+      </div>
+    </article>`;
+  }
+  return `<article class="clock-card" aria-label="Manhattan weather">
+    <div class="clock-weather">
+      <span class="clock-weather-icon">${icon(weatherIconName(forecast.weatherCode))}</span>
+      <div>
+        <strong class="clock-temp">${forecast.temperature}°F</strong>
+        <div class="clock-condition">${escapeHtml(forecast.condition || "Forecast")}</div>
+        <div class="clock-meta">
+          <span>${forecast.windMph} mph ${escapeHtml(forecast.windDirection)}</span>
+          <span>${forecast.precipChance}%</span>
+        </div>
+      </div>
+    </div>
+  </article>`;
+}
+
+function clockTransitHtml(subway, now) {
+  const seconds = Date.parse(now) / 1000;
+  const times = subway?.times.filter((time) => time >= seconds) || [];
+  const live = Boolean(subway);
+  const body = !subway
+    ? '<div class="clock-unavailable">Arrivals unavailable</div>'
+    : times.length
+      ? `<div class="clock-trains">
+          <div><strong>${trainToken(times[0], now)}</strong><span>NEXT TRAIN</span></div>
+          <div><strong>${trainToken(times[1], now)}</strong><span>FOLLOWING</span></div>
+        </div>`
+      : '<div class="clock-unavailable">No upcoming predictions</div>';
+  return `<article class="clock-card" aria-label="East Broadway uptown F">
+    <div class="clock-transit">
+      <span class="train-bullet">F</span>
+      <div class="clock-transit-body">
+        <div class="clock-station">East Broadway${live ? '<span class="clock-live" aria-label="Live"></span>' : ""}</div>
+        <div class="clock-direction">UPTOWN</div>
+        ${body}
+      </div>
+    </div>
+  </article>`;
+}
+
+function clockView(data) {
+  const { time, day } = clockParts(data.now, data.timezone);
+  return `<div class="clock-wrap">
+    <div class="clock-hero">
+      <time class="clock-time" datetime="${escapeHtml(data.now)}">${time}</time>
+      <div class="clock-date">${escapeHtml(day)}</div>
+    </div>
+    <div class="clock-cards">
+      ${clockWeatherHtml(data.precipitation)}
+      ${clockTransitHtml(data.subway, data.now)}
+    </div>
+    <p class="clock-footer">LIVE STATION DATA · EAST BROADWAY</p>
+  </div>`;
+}
+
 function render(data) {
-  document.body.dataset.theme = data.darkMode ? "dark" : "light";
+  const isClock = data.look === "clock";
+  document.body.dataset.theme = isClock || data.darkMode ? "dark" : "light";
+  document.body.classList.toggle("clock-look", isClock);
+  const shaded = data.screen === "off" || data.screen === "dim";
+  if (isClock) {
+    document.getElementById("app").innerHTML = `
+      ${shaded ? `<div class="screen-${data.screen}" aria-hidden="true"></div>` : ""}
+      ${clockView(data)}`;
+    return;
+  }
   const habits = habitsFor(data);
   const stale = data.calendar_stale ? '<span class="stale">Calendar out of date</span>' : "";
   const missing = data.calendar_configured ? "" : '<span class="muted">Calendar feed not set</span>';
@@ -193,7 +298,6 @@ function render(data) {
   const tasks = data.showWallTasks !== false && !data.wallTasksLocked
     ? wallTasksHtml(data.wallTasks || [], data.today, data.now)
     : "";
-  const shaded = data.screen === "off" || data.screen === "dim";
   const date = formatDay(data.today, { weekday: "long", month: "long", day: "numeric" });
   document.getElementById("app").innerHTML = `
     ${shaded ? `<div class="screen-${data.screen}" aria-hidden="true"></div>` : ""}

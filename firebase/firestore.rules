@@ -22,7 +22,7 @@ rules_version = '2';
 //// Collection: settings
 // Document ID: app
 // Fields:
-//   - look: string ("month" | "habits")
+//   - look: string ("month" | "year" | "habits" | "clock")
 //   - darkMode: bool
 //   - displayOn: bool
 //   - displayOnUntil: optional UTC timestamp string for a temporary wake
@@ -125,7 +125,7 @@ service cloud.firestore {
           'look', 'darkMode', 'displayOn', 'displayOnUntil', 'defaultWindows', 'dayOverrides', 'habitAppearance',
           'hideSmoke', 'showWallTasks', 'followPhoneTheme', 'phoneDarkMode'
         ])
-        && data.get('look', 'month') in ['month', 'year', 'habits']
+        && data.get('look', 'month') in ['month', 'year', 'habits', 'clock']
         && data.get('darkMode', false) is bool
         && data.get('hideSmoke', false) is bool
         && data.get('showWallTasks', true) is bool

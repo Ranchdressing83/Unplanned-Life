@@ -64,6 +64,10 @@ def test_display_and_day_override(client):
     assert kept["settings"]["dayOverrides"][today]["mode"] == "keep_on"
     look = client.post("/api/settings", json={"look": "habits"}).get_json()
     assert look["settings"]["look"] == "habits"
+    clock = client.post("/api/settings", json={"look": "clock"}).get_json()
+    assert clock["settings"]["look"] == "clock"
+    assert client.get("/api/glance").get_json()["look"] == "clock"
+    assert client.get("/api/glance").get_json()["look"] != "14:48"
 
 
 def test_habit_appearance_reaches_wall_without_changing_saved_marks(client):

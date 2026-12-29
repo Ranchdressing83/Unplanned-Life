@@ -181,6 +181,7 @@ struct SettingsView: View {
                         Text("Month calendar").tag("month")
                         Text("Year calendar").tag("year")
                         Text("Habit board").tag("habits")
+                        Text("Clock, weather, and transit").tag("clock")
                     }
                 } header: {
                     Text("Wall Appearance")

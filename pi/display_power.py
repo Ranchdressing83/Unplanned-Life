@@ -10,7 +10,7 @@ from datetime import datetime
 from config import HABITS
 
 HABIT_COLORS = ("teal", "coral", "orange", "indigo", "rose")
-WALL_LOOKS = ("month", "year", "habits")
+WALL_LOOKS = ("month", "year", "habits", "clock")
 
 
 def validate_habit_appearance(value: object) -> dict:

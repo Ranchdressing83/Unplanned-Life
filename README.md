@@ -1,6 +1,6 @@
 # Unplanned Life
 
-The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s daily precipitation forecast, and the next two uptown F arrivals at East Broadway.
+The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s daily precipitation forecast, and the next two uptown F arrivals at East Broadway. **Look** can also switch the wall to a clock with Manhattan weather and East Broadway arrivals.
 
 Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, and later edits: [SETUP.md](SETUP.md).
 
@@ -10,7 +10,7 @@ Use **Settings → Hide Smoke** to hide the habit across both interfaces with it
 
 Use **Home → Add travel day** to pick a date and enter an optional city. You can also open a date on the iPhone Wall tab to edit its travel status.
 
-On the iPhone, **Settings → Wall Appearance → Look → Year calendar** switches the Raspberry Pi wall to twelve months with individual habit marks and purple travel dates. **Show tasks on wall** toggles the sidebar and gives the calendar the full width when off. These settings save when changed. Password-protected walls show tasks and travel on the Pi kiosk and in signed-in browsers.
+On the iPhone, **Settings → Wall Appearance → Look** switches the Raspberry Pi wall among Month calendar, Year calendar, Habit board, and Clock, weather, and transit. Year calendar shows twelve months with individual habit marks and purple travel dates. The clock look shows the live Eastern time, Manhattan temperature, wind, precipitation chance, and the next two uptown F arrivals at East Broadway. **Show tasks on wall** toggles the sidebar on the calendar looks and gives the calendar the full width when off. These settings save when changed. Password-protected walls show tasks and travel on the Pi kiosk and in signed-in browsers.
 
 Deploy the updated Firestore rules before using the new syncing settings and travel days with Firebase.
 
