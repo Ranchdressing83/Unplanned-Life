@@ -1,6 +1,6 @@
 # Unplanned Life
 
-The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s current temperature and daily precipitation forecast, and the next two uptown F arrivals at East Broadway. **Look** can also switch the wall to a clock with Manhattan weather and East Broadway arrivals.
+The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s current temperature, precipitation chance, and precipitation amount, and the next two uptown F arrivals at East Broadway. **Look** can also switch the wall to a clock with Manhattan weather and East Broadway arrivals.
 
 Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, and later edits: [SETUP.md](SETUP.md).
 
@@ -14,7 +14,7 @@ Use **Home → Add travel day** to pick a date and enter an optional city. You c
 
 On the iPhone **Wall** tab, open a future date and turn on **Star this day**. Add an optional reason. Both changes save automatically, and the star appears on the iPhone calendar and Pi wall.
 
-On the iPhone, **Settings → Wall Appearance → Look** switches the Raspberry Pi wall among Month calendar, Year calendar, Habit board, and Clock, weather, and transit. Year calendar shows twelve months with individual habit marks and purple travel dates. The clock look shows the live Eastern time, Manhattan temperature, wind, precipitation chance, and the next two uptown F arrivals at East Broadway. **Show tasks on wall** toggles the sidebar on the calendar looks and gives the calendar the full width when off. These settings save when changed. Password-protected walls show tasks and travel on the Pi kiosk and in signed-in browsers.
+On the iPhone, **Settings → Wall Appearance → Look** switches the Raspberry Pi wall among Month calendar, Year calendar, Habit board, and Clock, weather, and transit. Year calendar shows twelve months with individual habit marks and blue travel dates. The clock look shows the live Eastern time, Manhattan temperature, wind, precipitation chance, and the next two uptown F arrivals at East Broadway. **Show tasks on wall** toggles the sidebar on the calendar looks and gives the calendar the full width when off. These settings save when changed. Password-protected walls show tasks and travel on the Pi kiosk and in signed-in browsers.
 
 Deploy the updated Firestore rules before syncing starred days, weekly display hours, appearance settings, and travel days with Firebase.
 
@@ -89,7 +89,7 @@ Do not put a Wi-Fi name, password, or IP address in the app. After deploy, the g
 1. Copy `ios/FirebaseConfig.example.plist` to `ios/HabitCalendar/FirebaseConfig.plist` and fill in the Firebase values. `PI_HOST` is a hostname, not an IP.
 2. Open `ios/HabitCalendar.xcodeproj` in Xcode.
 3. Select your team, plug in the phone, install with developer mode.
-4. Sign in with Firebase, or connect on home Wi-Fi with the dashboard password.
+4. Sign in with Firebase.
 
 ## Display hours
 

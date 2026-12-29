@@ -5,7 +5,6 @@ import SwiftUI
 final class AppStore: ObservableObject {
     @Published var email = UserDefaults.standard.string(forKey: "email") ?? ""
     @Published var password = ""
-    @Published var piPassword = ""
     @Published var signedIn = false
     @Published var usingPi = false
     @Published var status = ""
@@ -33,6 +32,8 @@ final class AppStore: ObservableObject {
     private lazy var pi = PiClient(config: config)
     private var phoneUsesDarkMode: Bool?
     private var settingsRevision = 0
+    private var pendingHabitDays: Set<String> = []
+    private var habitWriteGeneration: [String: Int] = [:]
     private var pendingCalendarDayEdits: [CalendarDayKey: CalendarDayEdit] = [:]
     private var calendarDayDebounce: [CalendarDayKey: Task<Void, Never>] = [:]
     private var savingCalendarDayEdit: (key: CalendarDayKey, edit: CalendarDayEdit)?
@@ -90,18 +91,6 @@ final class AppStore: ObservableObject {
         }
     }
 
-    func connectPi() async {
-        do {
-            let payload = try await pi.login(password: piPassword)
-            settings = try Self.decode(DisplaySettings.self, payload["settings"] ?? [:])
-            usingPi = true
-            status = ""
-            signedIn = true
-        } catch {
-            status = error.localizedDescription
-        }
-    }
-
     func returnToSignIn() {
         firebase.signOut()
         signedIn = false
@@ -114,29 +103,33 @@ final class AppStore: ObservableObject {
     }
 
     func refresh() async {
-        await perform {
-            self.updateDate()
-            if self.usingPi {
-                let payload = try await self.pi.dashboard()
-                self.today = payload["today"] as? String ?? self.today
+        // Refresh must not flip `busy`. Habit toggles and other controls stay
+        // tappable while the first load or a foreground reload is in flight.
+        updateDate()
+        do {
+            if usingPi {
+                let payload = try await pi.dashboard()
+                today = payload["today"] as? String ?? today
                 let rawDays = payload["days"] as? [String: [String: Any]] ?? [:]
-                self.days = rawDays.mapValues(HabitMarks.init(fields:))
-                self.settings = try Self.decode(DisplaySettings.self, payload["settings"] ?? [:])
-                self.events = try Self.decode([CalendarEvent].self, payload["events"] ?? [])
-                self.yearEventDates = Set(payload["yearEventDates"] as? [String] ?? [])
-                self.awayDays = try Self.decode([String: AwayDay].self, payload["awayDays"] ?? [:])
-                self.tasks = try await self.pi.loadTasks()
-                self.starredDays = try Self.decode([String: StarredDay].self, payload["starredDays"] ?? [:])
+                days = mergingPendingMarks(rawDays.mapValues(HabitMarks.init(fields:)))
+                settings = try Self.decode(DisplaySettings.self, payload["settings"] ?? [:])
+                events = try Self.decode([CalendarEvent].self, payload["events"] ?? [])
+                yearEventDates = Set(payload["yearEventDates"] as? [String] ?? [])
+                awayDays = try Self.decode([String: AwayDay].self, payload["awayDays"] ?? [:])
+                tasks = try await pi.loadTasks()
+                starredDays = try Self.decode([String: StarredDay].self, payload["starredDays"] ?? [:])
             } else {
-                self.days = try await self.firebase.loadHabits()
-                self.settings = try await self.firebase.loadSettings()
-                let calendar = try await self.firebase.loadCalendar()
-                self.events = calendar.events
-                self.yearEventDates = calendar.yearEventDates
-                self.tasks = try await self.firebase.loadTasks()
-                self.awayDays = try await self.firebase.loadAwayDays()
-                self.starredDays = try await self.firebase.loadStarredDays()
+                days = mergingPendingMarks(try await firebase.loadHabits())
+                settings = try await firebase.loadSettings()
+                let calendar = try await firebase.loadCalendar()
+                events = calendar.events
+                yearEventDates = calendar.yearEventDates
+                tasks = try await firebase.loadTasks()
+                awayDays = try await firebase.loadAwayDays()
+                starredDays = try await firebase.loadStarredDays()
             }
+        } catch {
+            status = error.localizedDescription
         }
     }
 
@@ -166,9 +159,20 @@ final class AppStore: ObservableObject {
     @discardableResult
     func setHabit(_ habit: Habit, done: Bool, day: String, type: WorkoutType? = nil, other: String = "") async -> Bool {
         guard canEdit(day) else { return false }
-        return await perform {
+        let previous = marks(on: day)
+        var optimistic = previous
+        optimistic.set(habit, done)
+        let trimmed = String(other.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        if habit == .workout && done {
+            optimistic.workoutType = type
+            optimistic.workoutOther = type == .other ? trimmed : ""
+        }
+        days[day] = optimistic
+        pendingHabitDays.insert(day)
+        let generation = (habitWriteGeneration[day] ?? 0) + 1
+        habitWriteGeneration[day] = generation
+        let saved = await perform {
             var changes: [String: Any] = [habit.rawValue: done]
-            let trimmed = String(other.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
             if habit == .workout {
                 changes["workoutType"] = type?.rawValue as Any? ?? NSNull()
                 changes["workoutOther"] = type == .other ? trimmed as Any : NSNull()
@@ -176,18 +180,22 @@ final class AppStore: ObservableObject {
             if self.usingPi {
                 changes["habit"] = habit.rawValue
                 changes["done"] = done
-                self.days[day] = try await self.pi.setHabit(day: day, changes: changes)
+                let marks = try await self.pi.setHabit(day: day, changes: changes)
+                if self.habitWriteGeneration[day] == generation {
+                    self.days[day] = marks
+                }
             } else {
                 try await self.firebase.saveDay(day, changes: changes)
-                var marks = self.marks(on: day)
-                marks.set(habit, done)
-                if habit == .workout && done {
-                    marks.workoutType = type
-                    marks.workoutOther = type == .other ? trimmed : ""
+                if self.habitWriteGeneration[day] == generation {
+                    self.days[day] = optimistic
                 }
-                self.days[day] = marks
             }
         }
+        if habitWriteGeneration[day] == generation {
+            pendingHabitDays.remove(day)
+            if !saved { days[day] = previous }
+        }
+        return saved
     }
 
     @discardableResult
@@ -521,9 +529,19 @@ final class AppStore: ObservableObject {
         time.range(of: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", options: .regularExpression) != nil
     }
 
+    private func mergingPendingMarks(_ loaded: [String: HabitMarks]) -> [String: HabitMarks] {
+        var merged = loaded
+        for day in pendingHabitDays {
+            if let marks = days[day] { merged[day] = marks }
+        }
+        return merged
+    }
+
     @discardableResult
     private func perform(_ action: () async throws -> Void) async -> Bool {
-        guard !busy else { return false }
+        while busy {
+            try? await Task.sleep(for: .milliseconds(15))
+        }
         busy = true
         defer { busy = false }
         do {

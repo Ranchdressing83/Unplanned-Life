@@ -256,14 +256,15 @@ function render(data) {
 }
 
 let saving = false;
+const pendingChanges = [];
 
 async function change(path, body, method = "POST") {
-  if (saving) return false;
+  if (saving) {
+    return new Promise((resolve) => pendingChanges.push({ path, body, method, resolve }));
+  }
   saving = true;
   const focused = document.activeElement;
-  const { id, dataset } = focused;
-  const controls = document.querySelectorAll("button:enabled, input:enabled, select:enabled");
-  controls.forEach((control) => { control.disabled = true; });
+  const { id, dataset } = focused || {};
   try {
     await api(path, {
       method,
@@ -273,18 +274,23 @@ async function change(path, body, method = "POST") {
     return true;
   } catch (error) {
     const alert = document.getElementById("dashboard-error");
-    alert.textContent = error.message;
-    alert.hidden = false;
+    if (alert) {
+      alert.textContent = error.message;
+      alert.hidden = false;
+    }
     return false;
   } finally {
     saving = false;
-    controls.forEach((control) => { control.disabled = false; });
     const replacement = id ? document.getElementById(id) :
       Array.from(document.querySelectorAll("input[data-habit]")).find(
         (input) => input.dataset.habit === dataset?.habit
       );
     if (document.activeElement === document.body) {
-      (focused.isConnected ? focused : replacement)?.focus({ preventScroll: true });
+      (focused?.isConnected ? focused : replacement)?.focus({ preventScroll: true });
+    }
+    const next = pendingChanges.shift();
+    if (next) {
+      change(next.path, next.body, next.method).then(next.resolve);
     }
   }
 }

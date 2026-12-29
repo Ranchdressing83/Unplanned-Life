@@ -55,6 +55,31 @@ def test_dashboard_explains_follow_schedule_off_hours():
     source = _read("pi/static/dashboard.js")
     assert "Follow schedule uses Eastern display hours" in source
     assert "stays off during an off window" in source
+    assert "pendingChanges" in source
+    assert "controls.forEach((control) => { control.disabled = true; })" not in source
+
+
+def test_wall_weather_box_shows_precipitation_chance_and_amount():
+    glance = _read("pi/static/glance.js")
+    assert "precipChance" in glance
+    assert "precipAmount" in glance
+    assert "chance" in glance
+    assert "mm" in glance
+
+
+def test_travel_days_use_blue_and_drink_uses_a_beer_bottle():
+    css = _read("pi/static/app.css")
+    assert "--away-bg: #dbeafe;" in css
+    assert "--away-bg: #1e3a5f;" in css
+    assert "--away-bg: #2c2543;" not in css
+    design = _read("pi/static/design.js")
+    assert 'drink: { color: "coral", icon: "beer-bottle", negative: true }' in design
+    assert '"beer-bottle"' in design
+    iphone = _read("ios/HabitCalendar/DesignSystem.swift")
+    assert 'case .drink: return "beer-bottle"' in iphone
+    sign_in = _read("ios/HabitCalendar/RootView.swift")
+    assert "Connect on home Wi-Fi" not in sign_in
+    assert "Home Wi-Fi Pi" not in sign_in
 
 
 def test_local_rules_allow_starred_days():

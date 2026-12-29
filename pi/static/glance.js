@@ -173,6 +173,19 @@ function subwayHtml(subway, now) {
   </div>`;
 }
 
+function precipAmountText(forecast) {
+  if (!Number.isFinite(forecast?.precipAmount)) return "";
+  const amount = Number(forecast.precipAmount);
+  return `${amount.toFixed(amount >= 10 ? 0 : 1)} mm`;
+}
+
+function precipSummary(forecast) {
+  if (!forecast) return "";
+  const chance = Number.isFinite(forecast.precipChance) ? `${forecast.precipChance}%` : "";
+  const amount = precipAmountText(forecast);
+  return [chance && `${chance} chance`, amount].filter(Boolean).join(" · ");
+}
+
 function precipitationHtml(forecast) {
   const text = !forecast ? "Forecast unavailable"
     : forecast.types.length ? `${escapeHtml(forecast.types.join(" and "))} forecast today` : "No precipitation today";
@@ -180,13 +193,14 @@ function precipitationHtml(forecast) {
   const range = Number.isFinite(forecast?.high) && Number.isFinite(forecast?.low)
     ? `H ${forecast.high}° · L ${forecast.low}°`
     : "";
-  const detail = [text, range].filter(Boolean).join(" · ");
+  const precip = precipSummary(forecast);
+  const detail = [precip, text, range].filter(Boolean).join(" · ");
   return `<div class="glance-card">
     <span class="weather-icon">${icon(forecast?.types.length ? "cloud-rain" : "cloud-sun")}</span>
     <div>
       <span class="eyebrow">Manhattan</span>
-      <strong>${temperature || text}</strong>
-      ${temperature ? `<span class="weather-detail">${detail}</span>` : ""}
+      <strong>${temperature || precip || text}</strong>
+      ${temperature || precip ? `<span class="weather-detail">${detail}</span>` : ""}
     </div>
   </div>`;
 }
@@ -271,6 +285,7 @@ function clockWeatherHtml(forecast) {
         <div class="clock-meta">
           <span>${forecast.windMph} mph ${escapeHtml(forecast.windDirection)}</span>
           <span>${forecast.precipChance}%</span>
+          ${Number.isFinite(forecast.precipAmount) ? `<span>${precipAmountText(forecast)}</span>` : ""}
         </div>
       </div>
     </div>

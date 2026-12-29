@@ -151,7 +151,6 @@ private struct HabitControls: View {
                 }
             }
             .tint(habit.isNegative ? LifeTheme.negative : store.habitAppearance.swatch(for: habit).fill)
-            .disabled(store.busy)
             .padding(.vertical, cardRows ? 8 : 0)
             .padding(.horizontal, cardRows ? 12 : 0)
             if habit == .workout && store.marks(on: day).value(for: .workout) {

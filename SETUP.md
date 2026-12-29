@@ -88,7 +88,7 @@ git check-ignore -v ios/HabitCalendar/FirebaseConfig.plist pi/settings.local.jso
 3. Connect the iPhone. Developer Mode must be on.
 4. Choose the phone as the run destination and press Run.
 5. On the phone, trust the developer certificate if iOS asks.
-6. Sign in with the Firebase email and password, or connect on home Wi-Fi with the dashboard password.
+6. Sign in with the Firebase email and password.
 
 A free Apple developer install expires and has to be installed again from Xcode.
 
@@ -162,7 +162,7 @@ The deploy script restarts the kiosk, so the updated wall loads without touching
 2. Confirm the Pi shows the Eastern calendar, habit counts, and Manhattan temperature, precipitation, and East Broadway arrival tiles. An unavailable tile means the corresponding feed could not supply current data. In the dashboard or iPhone **Look** menu, choose **Clock, weather, and transit** and confirm the wall shows the live Eastern clock, Manhattan weather, and East Broadway arrivals. Switch back to **Month calendar** and confirm the month view returns. On the iPhone **Wall** tab, star a future date and confirm the star appears on the wall. Set one weekday in **Settings → Weekly display hours** and confirm that weekday uses those hours. Deploy the updated Firestore rules before saving the clock look, starred days, or weekly hours from the phone.
 3. In the app, add a task due today and an overdue task. Confirm both appear on the wall. Complete, reopen, edit, and delete them. Open the monthly habit overview and change yesterday’s marks. Confirm the counts and streaks update. Add a sleep entry under yesterday’s wake-up date and check the history and average.
 4. With `apply_display_power` enabled and the monitor visible, select **Turn On for One Hour** in app **Settings**. Confirm the wall content appears. Select **Turn Off** and confirm the monitor blanks. Check `http://<pi-hostname>:5000/health` from another device while the monitor is off to verify the Pi is still serving. Select **Turn On for One Hour** again and verify the wall content returns.
-5. Select **Follow Schedule**. The default off windows are midnight–7 a.m. and 10 a.m.–6 p.m. Eastern. If the monitor does not respond, check the hardware status in the app’s home Wi-Fi mode. On Wayland, use `wlr-randr` in the Pi desktop session to confirm the configured `display_output` matches the connected monitor. Off hours blank that output with `wlopm` and leave it enabled.
+5. Select **Follow Schedule**. The default off windows are midnight–7 a.m. and 10 a.m.–6 p.m. Eastern. If the monitor does not respond, check the hardware status in the app. On Wayland, use `wlr-randr` in the Pi desktop session to confirm the configured `display_output` matches the connected monitor. Off hours blank that output with `wlopm` and leave it enabled.
 
 ## 8. If you clone again later
 

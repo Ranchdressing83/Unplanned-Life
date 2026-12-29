@@ -120,6 +120,22 @@ def daily_temperatures(payload: dict, day: str) -> dict:
     return {"high": high, "low": low}
 
 
+def daily_precipitation(payload: dict, day: str) -> dict:
+    daily = payload.get("daily") or {}
+    try:
+        index = daily["time"].index(day)
+        chance = (daily.get("precipitation_probability_max") or [None])[index]
+        amount = (daily.get("precipitation_sum") or [None])[index]
+    except (KeyError, TypeError, ValueError, IndexError):
+        return {}
+    result = {}
+    if chance is not None:
+        result["precipChance"] = max(0, min(100, round(float(chance))))
+    if amount is not None:
+        result["precipAmount"] = round(float(amount), 1)
+    return result
+
+
 def current_conditions(payload: dict, day: str) -> dict:
     current = payload.get("current") or {}
     daily = payload.get("daily") or {}
@@ -151,6 +167,7 @@ def forecast_from_response(payload: dict, day: str) -> dict:
     forecast = {"date": day, "types": precipitation_types(payload["daily"], day)}
     forecast.update(daily_temperatures(payload, day))
     forecast.update(current_conditions(payload, day))
+    forecast.update(daily_precipitation(payload, day))
     return forecast
 
 
