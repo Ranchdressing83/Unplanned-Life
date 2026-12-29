@@ -59,16 +59,95 @@ def test_temporary_wake_resumes_existing_schedule():
     assert screen_state(at(11), settings) == "off"
 
 
-def test_wayland_command_switches_output_without_stopping_pi(monkeypatch):
+def _wayland_listing(output="HDMI-A-2", enabled="yes"):
+    return f'{output} "Test monitor"\n  Enabled: {enabled}\n'
+
+
+def test_wayland_command_blanks_without_disabling_output(monkeypatch):
     import display_power
 
     commands = []
+
+    def fake_run(command, env):
+        commands.append(command)
+        if command == ["wlr-randr"]:
+            return _wayland_listing()
+        return ""
+
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
-    monkeypatch.setattr(display_power, "_run", lambda command, env: commands.append(command) or "")
+    monkeypatch.setattr(display_power, "_run", fake_run)
 
     assert display_power.apply_screen_state("off", "HDMI-A-2") == "Wayland"
     assert display_power.apply_screen_state("on", "HDMI-A-2") == "Wayland"
+    assert ["wlr-randr", "--output", "HDMI-A-2", "--off"] not in commands
     assert commands == [
-        ["wlr-randr", "--output", "HDMI-A-2", "--off"],
-        ["wlr-randr", "--output", "HDMI-A-2", "--on"],
+        ["wlr-randr"],
+        ["wlopm", "--off", "HDMI-A-2"],
+        ["wlr-randr"],
+        ["wlopm", "--on", "HDMI-A-2"],
     ]
+
+
+def test_wayland_on_recovers_output_left_disabled(monkeypatch):
+    import display_power
+
+    commands = []
+    enabled = {"value": "no"}
+
+    def fake_run(command, env):
+        commands.append(command)
+        if command == ["wlr-randr"]:
+            return _wayland_listing(enabled=enabled["value"])
+        if command == ["wlr-randr", "--output", "HDMI-A-2", "--on"]:
+            enabled["value"] = "yes"
+            return ""
+        return ""
+
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setattr(display_power, "_run", fake_run)
+
+    assert display_power.apply_screen_state("on", "HDMI-A-2") == "Wayland"
+    assert commands == [
+        ["wlr-randr"],
+        ["wlr-randr", "--output", "HDMI-A-2", "--on"],
+        ["wlopm", "--on", "HDMI-A-2"],
+    ]
+
+
+def test_wayland_failure_does_not_report_videocore_success(monkeypatch):
+    import display_power
+
+    commands = []
+
+    def fake_run(command, env):
+        commands.append(command)
+        if command == ["wlr-randr"]:
+            return _wayland_listing()
+        if command[0] == "wlopm":
+            return None
+        if command[0] == "vcgencmd":
+            return "display_power=1"
+        return ""
+
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setattr(display_power, "_run", fake_run)
+
+    assert display_power.apply_screen_state("on", "HDMI-A-2") is None
+    assert all(command[0] != "vcgencmd" for command in commands)
+    assert all(command[0] != "xset" for command in commands)
+
+
+def test_x11_still_uses_dpms_when_wayland_is_absent(monkeypatch):
+    import display_power
+
+    commands = []
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(display_power.Path, "glob", lambda self, pattern: [])
+    monkeypatch.setattr(
+        display_power,
+        "_run",
+        lambda command, env: commands.append(command) or "",
+    )
+
+    assert display_power.apply_screen_state("off") == "X11 DPMS"
+    assert commands == [["xset", "dpms", "force", "off"]]

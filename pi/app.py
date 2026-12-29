@@ -128,12 +128,8 @@ def apply_display() -> None:
         if not SETTINGS.get("apply_display_power"):
             POWER.update(state=state, status="disabled", method=None)
             return
-        if (
-            POWER.get("state") == state
-            and POWER["status"] == "accepted"
-            and not (state == "off" and POWER.get("method") == "X11 DPMS")
-        ):
-            return
+        # Re-apply every cycle so a monitor that wakes itself, or an output
+        # left disabled by an earlier blanking method, is corrected quickly.
         method = apply_screen_state(state, SETTINGS["display_output"])
         POWER.update(state=state, status="accepted" if method else "unavailable", method=method)
 

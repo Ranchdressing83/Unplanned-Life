@@ -103,21 +103,22 @@ cd ~/Desktop/Unplanned-Life
 ./scripts/deploy-to-pi.sh
 ```
 
-If the hostname is not `raspberrypi.local`:
+The deploy script copies the app, runs the Pi setup, and restarts the glance server and kiosk. Enter the Pi password once if SSH asks. After that, the Pi should come back on its own after a reboot or power loss. Leave desktop auto-login enabled so the wall browser can open.
+
+If the hostname is not `raspberrypi.local`, either set `PI_HOST` in the gitignored iPhone file `ios/HabitCalendar/FirebaseConfig.plist`, or create the gitignored file `scripts/pi-deploy.local`:
 
 ```bash
-PI_HOST=your-pi-hostname ./scripts/deploy-to-pi.sh
+PI_USER=your-pi-user
+PI_HOST=your-pi-hostname
 ```
 
-Then on the Pi:
+You can also pass them for one run:
 
 ```bash
-ssh pi@raspberrypi.local
-~/unplanned-life/scripts/install-on-pi.sh
-nano ~/.config/unplanned-life/settings.json
+PI_USER=your-pi-user PI_HOST=your-pi-hostname ./scripts/deploy-to-pi.sh
 ```
 
-Fill in that Pi file only:
+The first deploy creates `~/.config/unplanned-life/settings.json` on the Pi if it is missing. Fill in that Pi file only:
 
 - `ics_url` — Outlook ICS subscribe link
 - `dashboard_password` — password for the home Wi-Fi dashboard
@@ -126,15 +127,9 @@ Fill in that Pi file only:
 - `firebase.owner_email` and `firebase.owner_password` — the Firebase user from step 2
 - `apply_display_power` — `true` when the monitor is attached
 
-Restart the glance:
+Then deploy again so the glance picks up those settings. The deploy script does not overwrite an existing Pi settings file or the SQLite cache.
 
-```bash
-systemctl --user restart unplanned-life.service
-```
-
-Reboot the Pi and confirm the dark calendar comes back on the current monitor.
-
-The deploy script does not overwrite the Pi settings file or the SQLite cache.
+Confirm the dark calendar comes back on the current monitor after a reboot. During scheduled off hours the monitor should go blank. The Pi itself stays on.
 
 ## 6. Daily edits from the desktop
 
@@ -157,7 +152,7 @@ Before every commit, run `git status` and make sure no private file is listed.
 ./scripts/deploy-to-pi.sh
 ```
 
-Reload the wall’s open Chromium page after a deployment that changes the wall interface.
+The deploy script restarts the kiosk, so the updated wall loads without touching the Pi.
 
 4. If the change is for the iPhone app, open the Xcode project from the desktop folder and install it on the phone again.
 
@@ -166,8 +161,8 @@ Reload the wall’s open Chromium page after a deployment that changes the wall 
 1. If the Pi and phone use Firebase, deploy only the Firestore rules for this release with `firebase deploy --only firestore:rules --project unplanned-life-cal`.
 2. Confirm the Pi shows the Eastern calendar, habit counts, and Manhattan precipitation and East Broadway arrival tiles. An unavailable tile means the corresponding feed could not supply current data.
 3. In the app, add a task due today and an overdue task. Confirm both appear on the wall. Complete, reopen, edit, and delete them. Open the monthly habit overview and change yesterday’s marks. Confirm the counts and streaks update. Add a sleep entry under yesterday’s wake-up date and check the history and average.
-4. With `apply_display_power` enabled and the monitor visible, select **Turn On for One Hour** in app **Settings**. Confirm the wall content appears. Select **Turn Off** and confirm the monitor blanks or goes into standby. Check `http://<pi-hostname>:5000/health` from another device while the monitor is off to verify the Pi is still serving. Select **Turn On for One Hour** again and verify the wall content returns.
-5. Select **Follow Schedule**. The default off windows are midnight–7 a.m. and 10 a.m.–6 p.m. Eastern. If the monitor does not respond, check the hardware status in the app’s home Wi-Fi mode. On Wayland, use `wlr-randr` in the Pi desktop session to confirm the configured `display_output` matches the connected monitor.
+4. With `apply_display_power` enabled and the monitor visible, select **Turn On for One Hour** in app **Settings**. Confirm the wall content appears. Select **Turn Off** and confirm the monitor blanks. Check `http://<pi-hostname>:5000/health` from another device while the monitor is off to verify the Pi is still serving. Select **Turn On for One Hour** again and verify the wall content returns.
+5. Select **Follow Schedule**. The default off windows are midnight–7 a.m. and 10 a.m.–6 p.m. Eastern. If the monitor does not respond, check the hardware status in the app’s home Wi-Fi mode. On Wayland, use `wlr-randr` in the Pi desktop session to confirm the configured `display_output` matches the connected monitor. Off hours blank that output with `wlopm` and leave it enabled.
 
 ## 8. If you clone again later
 

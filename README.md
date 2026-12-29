@@ -18,8 +18,8 @@ Deploy the updated Firestore rules before using the new syncing settings and tra
 
 - `pi/` — Flask glance page, home Wi-Fi dashboards, SQLite cache, ICS reader
 - `ios/` — personal iPhone app to install from Xcode
-- `scripts/deploy-to-pi.sh` — laptop deploy over SSH/Wi-Fi
-- `scripts/install-on-pi.sh` — first-time Pi install
+- `scripts/deploy-to-pi.sh` — laptop deploy over SSH/Wi-Fi. Also applies Pi setup and restarts the kiosk.
+- `scripts/install-on-pi.sh` — Pi setup for the glance server, lingering, and kiosk autostart
 - `firebase/` — Firestore rules. No keys.
 - `pi/settings.example.json` — placeholder settings. No real calendar URL.
 
@@ -54,13 +54,8 @@ The Pi can sign in with the same email/password stored only in the private Pi se
 
 ## Private settings on the Pi
 
-After the first deploy, SSH to the Pi and run:
+The first deploy creates `~/.config/unplanned-life/settings.json` on the Pi if it is missing. Edit that file:
 
-```bash
-~/unplanned-life/scripts/install-on-pi.sh
-```
-
-Edit `~/.config/unplanned-life/settings.json`:
 
 - `ics_url` — Outlook ICS subscribe link
 - `dashboard_password` — home Wi-Fi dashboard password
@@ -77,13 +72,13 @@ Ethernet unplugged, Pi on home Wi-Fi, SSH already working:
 ./scripts/deploy-to-pi.sh
 ```
 
-If the hostname is not `raspberrypi.local`:
+If the hostname is not `raspberrypi.local`, put it in the gitignored iPhone `PI_HOST` value, create gitignored `scripts/pi-deploy.local` with `PI_USER` and `PI_HOST`, or pass those variables for one run:
 
 ```bash
-PI_HOST=your-pi-hostname ./scripts/deploy-to-pi.sh
+PI_USER=your-pi-user PI_HOST=your-pi-hostname ./scripts/deploy-to-pi.sh
 ```
 
-Do not put a Wi-Fi name, password, or IP address in the app.
+Do not put a Wi-Fi name, password, or IP address in the app. After deploy, the glance server and kiosk start again on reboot without a Pi login. Keep desktop auto-login on.
 
 ## iPhone app
 
@@ -98,7 +93,7 @@ Default off windows in Eastern time are midnight–7 a.m. and 10 a.m.–6 p.m. C
 
 In the app, open **Settings → Display Power**. **Turn Off** holds the screen off until you change the power setting. **Turn On for One Hour** wakes the screen even during an off window, then the schedule resumes. **Follow Schedule** restores scheduled control immediately. The Pi server and its data refreshes continue while the screen is off.
 
-Set `apply_display_power` to `true` on the Pi for hardware control. On Wayland, set `display_output` to the monitor’s output name if it differs from the default `HDMI-A-1`. Run `wlr-randr` from the Pi desktop to list the outputs. See [the monitor verification steps](SETUP.md#7-check-that-it-works).
+Set `apply_display_power` to `true` on the Pi for hardware control. On Wayland, set `display_output` to the monitor’s output name if it differs from the default `HDMI-A-1`. Run `wlr-randr` from the Pi desktop to list the outputs. During off hours the Pi blanks that output with `wlopm` and leaves it enabled, so the wall can come back without a reboot. See [the monitor verification steps](SETUP.md#7-check-that-it-works).
 
 ## Tests
 

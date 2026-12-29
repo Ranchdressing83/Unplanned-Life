@@ -137,8 +137,7 @@ def apply_screen_state(state: str, output: str = "HDMI-A-1") -> str | None:
     sockets = sorted(path.name for path in runtime.glob("wayland-*") if path.is_socket())
     if env.get("WAYLAND_DISPLAY") or sockets:
         env.setdefault("WAYLAND_DISPLAY", sockets[0] if sockets else "wayland-0")
-        if _run(["wlr-randr", "--output", output, "--on" if on else "--off"], env) is not None:
-            return "Wayland"
+        return _apply_wayland(on, output, env)
     env.setdefault("DISPLAY", ":0")
     if _run(["xset", "dpms", "force", "on" if on else "off"], env) is not None:
         return "X11 DPMS"
@@ -147,6 +146,53 @@ def apply_screen_state(state: str, output: str = "HDMI-A-1") -> str | None:
     if result is not None and f"display_power={value}" in result:
         return "VideoCore"
     return None
+
+
+def _apply_wayland(on: bool, output: str, env: dict) -> str | None:
+    """Blank or wake the monitor without removing the Wayland output."""
+    recovered = _ensure_output_enabled(output, env)
+    action = "--on" if on else "--off"
+    if _run(["wlopm", action, output], env) is not None:
+        return "Wayland"
+    if on and recovered and _output_is_enabled(output, env):
+        return "Wayland"
+    return None
+
+
+def _ensure_output_enabled(output: str, env: dict) -> bool:
+    """Re-enable an output left disabled by an earlier wlr-randr --off."""
+    if _output_is_enabled(output, env):
+        return False
+    return _run(["wlr-randr", "--output", output, "--on"], env) is not None
+
+
+def _output_is_enabled(output: str, env: dict) -> bool:
+    listing = _run(["wlr-randr"], env)
+    if listing is None:
+        return False
+    enabled = _wayland_output_enabled(listing, output)
+    return enabled is True
+
+
+def _wayland_output_enabled(listing: str, output: str) -> bool | None:
+    """True if enabled, False if listed but disabled, None if missing."""
+    current = None
+    enabled: bool | None = None
+    found = False
+    for line in listing.splitlines():
+        if line and not line[0].isspace():
+            if current == output:
+                return True if enabled is None else enabled
+            parts = line.split()
+            current = parts[0] if parts else None
+            enabled = None
+            if current == output:
+                found = True
+        elif current == output and "enabled:" in line.lower():
+            enabled = "yes" in line.lower()
+    if current == output:
+        return True if enabled is None else enabled
+    return None if not found else True
 
 
 def _run(command: list[str], env: dict) -> str | None:

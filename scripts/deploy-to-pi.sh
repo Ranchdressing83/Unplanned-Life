@@ -1,12 +1,32 @@
 #!/usr/bin/env bash
-# Copy the Pi app over SSH on the current Wi-Fi and restart it.
-# Uses the Pi hostname. Does not copy private settings or the SQLite cache.
+# Copy the Pi app over SSH on the current Wi-Fi, apply setup, and restart
+# the glance server and kiosk. Does not copy private settings or the SQLite cache.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PI_USER="${PI_USER:-pi}"
+LOCAL_DEPLOY="${ROOT}/scripts/pi-deploy.local"
+PLIST="${ROOT}/ios/HabitCalendar/FirebaseConfig.plist"
+
+ENV_PI_USER="${PI_USER-}"
+ENV_PI_HOST="${PI_HOST-}"
+ENV_REMOTE_DIR="${REMOTE_DIR-}"
+
+if [[ -f "${LOCAL_DEPLOY}" ]]; then
+  # Optional private Mac settings. Never commit this file.
+  # shellcheck disable=SC1090
+  source "${LOCAL_DEPLOY}"
+fi
+
+PI_USER="${ENV_PI_USER:-${PI_USER:-pi}}"
+PI_HOST="${ENV_PI_HOST:-${PI_HOST:-}}"
+if [[ -z "${PI_HOST}" && -f "${PLIST}" ]] && command -v /usr/libexec/PlistBuddy >/dev/null 2>&1; then
+  PLIST_HOST="$(/usr/libexec/PlistBuddy -c 'Print :PI_HOST' "${PLIST}" 2>/dev/null || true)"
+  if [[ -n "${PLIST_HOST}" && "${PLIST_HOST}" != "raspberrypi.local" ]]; then
+    PI_HOST="${PLIST_HOST}"
+  fi
+fi
 PI_HOST="${PI_HOST:-raspberrypi.local}"
-REMOTE_DIR="${REMOTE_DIR:-/home/${PI_USER}/unplanned-life}"
+REMOTE_DIR="${ENV_REMOTE_DIR:-${REMOTE_DIR:-/home/${PI_USER}/unplanned-life}}"
 # Keep this short. macOS rejects long Unix socket paths, and TMPDIR is already long.
 CONTROL_PATH="/tmp/ul-ssh-%C"
 
@@ -42,6 +62,7 @@ rsync -az --delete \
 
 rsync -az \
   -e "${RSYNC_SSH}" \
+  --exclude 'pi-deploy.local' \
   "${ROOT}/scripts/" "${PI_USER}@${PI_HOST}:${REMOTE_DIR}/scripts/"
 
 rsync -az \
@@ -50,23 +71,13 @@ rsync -az \
 
 ssh_pi bash -s <<EOF
 set -euo pipefail
+export XDG_RUNTIME_DIR="/run/user/\$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=\${XDG_RUNTIME_DIR}/bus"
 cd '${REMOTE_DIR}'
-if [[ ! -x .venv/bin/python ]]; then
-  if ! python3 -m venv .venv; then
-    echo "Could not create the Python virtual environment." >&2
-    echo "On the Pi, run: sudo apt install python3-venv python3-full" >&2
-    exit 1
-  fi
-fi
-.venv/bin/pip install -r pi/requirements.txt
-if systemctl --user cat unplanned-life.service >/dev/null 2>&1; then
-  systemctl --user restart unplanned-life.service
-elif systemctl cat unplanned-life.service >/dev/null 2>&1; then
-  sudo -n systemctl restart unplanned-life.service
-else
-  pkill -f '${REMOTE_DIR}/pi/app.py' || true
-  nohup '${REMOTE_DIR}/.venv/bin/python' '${REMOTE_DIR}/pi/app.py' >/tmp/unplanned-life.log 2>&1 &
-fi
+chmod +x scripts/*.sh
+./scripts/install-on-pi.sh
+systemctl --user restart unplanned-life.service
+systemctl --user restart unplanned-life-kiosk.service || true
 for attempt in \$(seq 1 15); do
   if curl -fsS --max-time 1 http://127.0.0.1:5000/health >/dev/null; then
     break

@@ -9,6 +9,7 @@
 **/*serviceAccount*.json
 **/*firebase-adminsdk*.json
 **/FirebaseConfig.plist
+scripts/pi-deploy.local
 **/GoogleService-Info.plist
 **/google-services.json
 .env
