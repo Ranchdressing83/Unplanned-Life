@@ -40,6 +40,8 @@ def test_deploy_applies_setup_and_restarts_kiosk():
     assert "cache.sqlite" not in script or "SQLite cache stay" in script
     assert "pranch.local" not in script
     assert "pranchero" not in script
+    assert "restart unplanned-life-kiosk.service" in script
+    assert "/health" in script
 
 
 def test_display_power_never_disables_wayland_output():
@@ -47,3 +49,15 @@ def test_display_power_never_disables_wayland_output():
     assert "wlopm" in source
     assert '"--off"' in source
     assert '["wlr-randr", "--output", output, "--on" if on else "--off"]' not in source
+
+
+def test_dashboard_explains_follow_schedule_off_hours():
+    source = _read("pi/static/dashboard.js")
+    assert "Follow schedule uses Eastern display hours" in source
+    assert "stays off during an off window" in source
+
+
+def test_local_rules_allow_starred_days():
+    source = _read("firebase/firestore.rules")
+    assert "match /starredDays/{day}" in source
+    assert "request.resource.data.reason is string" in source

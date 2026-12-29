@@ -9,7 +9,11 @@ final class AppStore: ObservableObject {
     @Published var signedIn = false
     @Published var usingPi = false
     @Published var status = ""
-    @Published var busy = false
+    @Published var busy = false {
+        didSet {
+            if !busy { saveNextCalendarDayEdit() }
+        }
+    }
     @Published var days: [String: HabitMarks] = [:]
     @Published var tasks: [TodoItem] = []
     @Published var settings = DisplaySettings() {
@@ -18,6 +22,7 @@ final class AppStore: ObservableObject {
     @Published var events: [CalendarEvent] = []
     @Published var yearEventDates: Set<String> = []
     @Published var awayDays: [String: AwayDay] = [:]
+    @Published var starredDays: [String: StarredDay] = [:]
     @Published var today = EasternTime.today
     @Published var powerMessage = ""
     @Published private(set) var wallAppearanceMessage = ""
@@ -27,6 +32,20 @@ final class AppStore: ObservableObject {
     private lazy var pi = PiClient(config: config)
     private var phoneUsesDarkMode: Bool?
     private var settingsRevision = 0
+    private var pendingCalendarDayEdits: [CalendarDayKey: CalendarDayEdit] = [:]
+    private var calendarDayDebounce: [CalendarDayKey: Task<Void, Never>] = [:]
+    private var savingCalendarDayEdit: (key: CalendarDayKey, edit: CalendarDayEdit)?
+
+    private struct CalendarDayKey: Hashable {
+        enum Kind: Hashable { case travel, star }
+        let day: String
+        let kind: Kind
+    }
+
+    private struct CalendarDayEdit {
+        // nil removes the marker. An empty string saves the marker without a note.
+        let text: String?
+    }
 
     var summaries: [Habit: HabitSummary] {
         HabitMath.summarize(days: days, today: today)
@@ -99,6 +118,7 @@ final class AppStore: ObservableObject {
                 self.yearEventDates = Set(payload["yearEventDates"] as? [String] ?? [])
                 self.awayDays = try Self.decode([String: AwayDay].self, payload["awayDays"] ?? [:])
                 self.tasks = try await self.pi.loadTasks()
+                self.starredDays = try Self.decode([String: StarredDay].self, payload["starredDays"] ?? [:])
             } else {
                 self.days = try await self.firebase.loadHabits()
                 self.settings = try await self.firebase.loadSettings()
@@ -107,6 +127,7 @@ final class AppStore: ObservableObject {
                 self.yearEventDates = calendar.yearEventDates
                 self.tasks = try await self.firebase.loadTasks()
                 self.awayDays = try await self.firebase.loadAwayDays()
+                self.starredDays = try await self.firebase.loadStarredDays()
             }
         }
     }
@@ -290,14 +311,95 @@ final class AppStore: ObservableObject {
     func saveAwayDay(_ day: String, away: Bool, city: String) async -> Bool {
         let city = city.trimmingCharacters(in: .whitespacesAndNewlines)
         guard EasternTime.date(day) != nil, city.unicodeScalars.count <= 80 else { return false }
-        let entry = away ? AwayDay(city: city) : nil
+        return await saveCalendarDayText(away ? city : nil, for: CalendarDayKey(day: day, kind: .travel))
+    }
+
+    private func saveCalendarDayText(_ text: String?, for key: CalendarDayKey) async -> Bool {
         return await perform {
-            if self.usingPi {
-                try await self.pi.saveAwayDay(day, entry: entry)
-            } else {
-                try await self.firebase.saveAwayDay(day, entry: entry)
+            switch key.kind {
+            case .travel:
+                let entry = text.map(AwayDay.init(city:))
+                if self.usingPi {
+                    try await self.pi.saveAwayDay(key.day, entry: entry)
+                } else {
+                    try await self.firebase.saveAwayDay(key.day, entry: entry)
+                }
+                self.awayDays[key.day] = entry
+            case .star:
+                let entry = text.map(StarredDay.init(reason:))
+                if self.usingPi {
+                    try await self.pi.saveStarredDay(key.day, entry: entry)
+                } else {
+                    try await self.firebase.saveStarredDay(key.day, entry: entry)
+                }
+                self.starredDays[key.day] = entry
             }
-            self.awayDays[day] = entry
+        }
+    }
+
+    func travelStatus(on day: String) -> AwayDay? {
+        calendarDayText(for: CalendarDayKey(day: day, kind: .travel)).map(AwayDay.init(city:))
+    }
+
+    func starredStatus(on day: String) -> StarredDay? {
+        calendarDayText(for: CalendarDayKey(day: day, kind: .star)).map(StarredDay.init(reason:))
+    }
+
+    func updateTravelStatus(_ day: String, away: Bool, city: String, debounced: Bool = false) {
+        let city = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !away || city.unicodeScalars.count <= 80 else { return }
+        updateCalendarDayText(away ? city : nil, for: CalendarDayKey(day: day, kind: .travel), debounced: debounced)
+    }
+
+    func updateStarredStatus(_ day: String, starred: Bool, reason: String, debounced: Bool = false) {
+        let reason = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !starred || reason.unicodeScalars.count <= StarredDay.reasonLimit else { return }
+        updateCalendarDayText(starred ? reason : nil, for: CalendarDayKey(day: day, kind: .star), debounced: debounced)
+    }
+
+    private func calendarDayText(for key: CalendarDayKey) -> String? {
+        if let pending = pendingCalendarDayEdits[key] { return pending.text }
+        if let savingCalendarDayEdit, savingCalendarDayEdit.key == key { return savingCalendarDayEdit.edit.text }
+        return savedCalendarDayText(for: key)
+    }
+
+    private func savedCalendarDayText(for key: CalendarDayKey) -> String? {
+        switch key.kind {
+        case .travel: return awayDays[key.day]?.city
+        case .star: return starredDays[key.day]?.reason
+        }
+    }
+
+    private func updateCalendarDayText(_ text: String?, for key: CalendarDayKey, debounced: Bool) {
+        guard EasternTime.date(key.day) != nil, text != calendarDayText(for: key) else { return }
+        calendarDayDebounce.removeValue(forKey: key)?.cancel()
+        pendingCalendarDayEdits[key] = CalendarDayEdit(text: text)
+        if debounced {
+            calendarDayDebounce[key] = Task {
+                do { try await Task.sleep(for: .milliseconds(400)) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                calendarDayDebounce.removeValue(forKey: key)
+                saveNextCalendarDayEdit()
+            }
+        } else {
+            saveNextCalendarDayEdit()
+        }
+    }
+
+    private func saveNextCalendarDayEdit() {
+        guard !busy, savingCalendarDayEdit == nil,
+              pendingCalendarDayEdits.keys.contains(where: { calendarDayDebounce[$0] == nil }) else { return }
+        Task {
+            guard !busy, savingCalendarDayEdit == nil,
+                  let key = pendingCalendarDayEdits.keys.first(where: { calendarDayDebounce[$0] == nil }),
+                  let edit = pendingCalendarDayEdits.removeValue(forKey: key) else { return }
+            if edit.text != savedCalendarDayText(for: key) {
+                savingCalendarDayEdit = (key, edit)
+                _ = await saveCalendarDayText(edit.text, for: key)
+                savingCalendarDayEdit = nil
+            }
+            saveNextCalendarDayEdit()
         }
     }
 
@@ -359,6 +461,29 @@ final class AppStore: ObservableObject {
                 try await self.firebase.saveHours(day: day, override: override)
             }
             self.settings.dayOverrides[day] = override
+        }
+    }
+
+    func saveWeeklyHours(_ weekday: DisplayWeekday, windows: [DisplayWindow]?) async -> Bool {
+        await perform {
+            if self.usingPi {
+                let value: [String: Any] = [
+                    "weekday": weekday.rawValue,
+                    "windows": windows?.map(\.fields) as Any? ?? NSNull(),
+                ]
+                let result = try await self.pi.saveSettings(["weeklyHours": value])
+                self.settings = try Self.decode(DisplaySettings.self, result["settings"] ?? [:])
+                guard self.settings.weeklyWindows != nil else {
+                    throw NSError(domain: "Pi", code: 0, userInfo: [
+                        NSLocalizedDescriptionKey: "Update the wall server to save weekly display hours.",
+                    ])
+                }
+            } else {
+                try await self.firebase.saveWeeklyHours(weekday, windows: windows)
+                var weekly = self.settings.weeklyWindows ?? [:]
+                weekly[weekday.rawValue] = windows
+                self.settings.weeklyWindows = weekly
+            }
         }
     }
 

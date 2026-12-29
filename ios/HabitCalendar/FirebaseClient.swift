@@ -99,34 +99,33 @@ final class FirebaseClient {
            let encoded = try? JSONSerialization.data(withJSONObject: appearance) {
             settings.habitAppearance = try? JSONDecoder().decode(HabitAppearance.self, from: encoded)
         }
-        if let windows = fields["defaultWindows"] as? [[String: Any]] {
-            settings.defaultWindows = windows.map {
-                DisplayWindow(
-                    start: $0["start"] as? String ?? "00:00",
-                    end: $0["end"] as? String ?? "07:00",
-                    action: $0["action"] as? String ?? "off"
-                )
-            }
+        if let windows = displayWindows(fields["defaultWindows"]) {
+            settings.defaultWindows = windows
+        }
+        if let weekly = fields["weeklyWindows"] as? [String: Any] {
+            settings.weeklyWindows = weekly.compactMapValues { displayWindows($0) }
         }
         if let overrides = fields["dayOverrides"] as? [String: Any] {
             var parsed: [String: DayOverride] = [:]
             for (day, raw) in overrides {
                 guard let item = raw as? [String: Any] else { continue }
-                var windows: [DisplayWindow]?
-                if let list = item["windows"] as? [[String: Any]] {
-                    windows = list.map {
-                        DisplayWindow(
-                            start: $0["start"] as? String ?? "00:00",
-                            end: $0["end"] as? String ?? "07:00",
-                            action: $0["action"] as? String ?? "off"
-                        )
-                    }
-                }
-                parsed[day] = DayOverride(mode: item["mode"] as? String ?? "default", windows: windows)
+                parsed[day] = DayOverride(
+                    mode: item["mode"] as? String ?? "default", windows: displayWindows(item["windows"])
+                )
             }
             settings.dayOverrides = parsed
         }
         return settings
+    }
+
+    private func displayWindows(_ raw: Any?) -> [DisplayWindow]? {
+        (raw as? [[String: Any]])?.map {
+            DisplayWindow(
+                start: $0["start"] as? String ?? "00:00",
+                end: $0["end"] as? String ?? "07:00",
+                action: $0["action"] as? String ?? "off"
+            )
+        }
     }
 
     func saveDisplayPreferences(_ values: [String: Any]) async throws {
@@ -134,20 +133,35 @@ final class FirebaseClient {
     }
 
     func loadAwayDays() async throws -> [String: AwayDay] {
-        var days: [String: AwayDay] = [:]
-        for doc in try await listDocuments("awayDays") {
+        try await loadDayText(in: "awayDays", field: "city").mapValues(AwayDay.init(city:))
+    }
+
+    func loadStarredDays() async throws -> [String: StarredDay] {
+        try await loadDayText(in: "starredDays", field: "reason").mapValues(StarredDay.init(reason:))
+    }
+
+    private func loadDayText(in collection: String, field: String) async throws -> [String: String] {
+        var days: [String: String] = [:]
+        for doc in try await listDocuments(collection) {
             guard let day = (doc["name"] as? String)?.split(separator: "/").last,
                   let fields = doc["fields"] as? [String: Any],
-                  let city = decodeFields(fields)["city"] as? String else { continue }
-            days[String(day)] = AwayDay(city: city)
+                  let text = decodeFields(fields)[field] as? String else { continue }
+            days[String(day)] = text
         }
         return days
     }
 
     func saveAwayDay(_ day: String, entry: AwayDay?) async throws {
-        let path = "awayDays/\(day)"
-        if let entry {
-            try await patch(path, body: ["fields": ["city": encodeScalar(entry.city)]], mask: ["city"])
+        try await saveDayText("awayDays/\(day)", field: "city", text: entry?.city)
+    }
+
+    func saveStarredDay(_ day: String, entry: StarredDay?) async throws {
+        try await saveDayText("starredDays/\(day)", field: "reason", text: entry?.reason)
+    }
+
+    private func saveDayText(_ path: String, field: String, text: String?) async throws {
+        if let text {
+            try await patch(path, body: ["fields": [field: encodeScalar(text)]], mask: [field])
         } else {
             let (data, response) = try await authorized(documentsURL(path), method: "DELETE")
             if (response as? HTTPURLResponse)?.statusCode != 404 {
@@ -189,6 +203,14 @@ final class FirebaseClient {
         try await patch(
             "settings/app", body: ["fields": ["dayOverrides": encodeMap(overrides)]],
             mask: ["dayOverrides.`\(day)`"]
+        )
+    }
+
+    func saveWeeklyHours(_ weekday: DisplayWeekday, windows: [DisplayWindow]?) async throws {
+        let values = windows.map { [weekday.rawValue: encodeArray($0.map(\.fields))] } ?? [:]
+        let fields = ["weeklyWindows": ["mapValue": ["fields": values]]]
+        try await patch(
+            "settings/app", body: ["fields": fields], mask: ["weeklyWindows.\(weekday.rawValue)"]
         )
     }
 

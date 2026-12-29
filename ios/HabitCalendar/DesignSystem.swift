@@ -11,6 +11,7 @@ enum LifeTheme {
     static let awayBackground = adaptive(0xF0EDFF, 0x2C2543)
     static let awayInk = adaptive(0x58458E, 0xD8CAFF)
     static let awayBorder = adaptive(0xB6A8EC, 0x8070B8)
+    static let starInk = adaptive(0x8A5700, 0xFFD074)
     static let ink = color(0x1A1D1E)
 
     static func color(_ hex: UInt32) -> Color {

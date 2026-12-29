@@ -52,7 +52,7 @@ function habitsFor(data) {
       color: habitColors.has(color) ? color : style.color,
       icon: style.icon,
       negative: Boolean(style.negative),
-      summary: data.summary[key] || { streak: 0, month: 0, year: 0 },
+      summary: data.summary[key] || { streak: 0, week: 0, month: 0, year: 0 },
     };
   });
 }

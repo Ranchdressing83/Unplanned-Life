@@ -21,6 +21,7 @@
   --away-bg: #f0edff;
   --away-ink: #58458e;
   --away-line: #b6a8ec;
+  --star-ink: #8a5700;
   --sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --hand: "Kalam", cursive;
@@ -44,6 +45,7 @@
   --away-bg: #2c2543;
   --away-ink: #d8caff;
   --away-line: #8070b8;
+  --star-ink: #ffd074;
 }
 
 [data-color="teal"] { --habit-color: var(--teal); }
@@ -320,16 +322,19 @@ body.glance.clock-look { background: #000; color: #f5f5f5; }
   border-color: var(--away-line);
   color: var(--away-ink);
 }
-.away-tag {
+.away-tag, .star-reason {
   margin-top: 2px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--away-ink);
   font-size: clamp(.57rem, .85vw, .81rem);
   font-weight: 800;
   line-height: 1.15;
 }
+.away-tag { color: var(--away-ink); }
+.star-reason, .day-star { color: var(--star-ink); }
+.day-number { display: flex; align-items: center; gap: 3px; }
+.day-star { font-size: .8em; line-height: 1; }
 .day-header { display: flex; justify-content: space-between; align-items: center; gap: 3px; }
 .daynum { font-size: clamp(1.1rem, min(3.2vw, 4.15vh), 3.2rem); line-height: 1.04; font-weight: 800; letter-spacing: -.06em; }
 .month[data-weeks="6"] .daynum { font-size: clamp(1.1rem, min(3vw, 3.5vh), 2.9rem); }
@@ -366,6 +371,7 @@ body.glance.clock-look { background: #000; color: #f5f5f5; }
 .board-days { display: grid; align-items: center; justify-items: center; grid-template-columns: repeat(var(--day-count), minmax(0, 1fr)); }
 .board-header { color: var(--muted); font-family: var(--mono); }
 .board-today { color: var(--accent-ink); font-weight: 800; }
+.board-header .day-star { display: block; text-align: center; }
 
 .year-calendar {
   flex: 1;
@@ -409,6 +415,7 @@ body.glance.clock-look { background: #000; color: #f5f5f5; }
 .year-day.away { box-shadow: inset 0 0 0 1px var(--away-line); }
 .year-day.today { box-shadow: inset 0 0 0 1px var(--accent); font-weight: 800; }
 .year-day.today:not(.away) { background: var(--accent-fill); }
+.year-day .day-star { position: absolute; inset: 1px 1px auto auto; font-size: .65em; }
 .year-marks { display: flex; max-width: 100%; gap: 1px; align-items: center; }
 .year-marks .habit-dot { width: clamp(3px, .43vw, 7px); min-width: 0; }
 .year-marks .habit-dot:not(.checked) { visibility: hidden; }
@@ -580,8 +587,8 @@ button:disabled, input:disabled { cursor: wait; opacity: .6; }
   .day-card .habit-dot { width: clamp(5px, .62vw, 9px); }
   .day-card .day-events { grid-column: 1 / -1; align-self: stretch; }
   .today-tag { padding-inline: 3px; font-size: .68rem; }
-  .day-card.away { grid-template-rows: auto auto minmax(0, 1fr); }
-  .day-card .away-tag { grid-column: 1 / -1; }
+  .day-card.has-notes { grid-template-rows: auto auto minmax(0, 1fr); }
+  .day-card .day-notes { grid-column: 1 / -1; }
 }
 
 @media (max-width: 740px) {

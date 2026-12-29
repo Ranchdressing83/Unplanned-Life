@@ -19,6 +19,10 @@ rules_version = '2';
 // Document ID: UUID
 // Fields: title, completed, and optional dueDate (YYYY-MM-DD)
 //
+// Collection: starredDays
+// Document ID: YYYY-MM-DD
+// Fields: reason (empty when no reason was entered)
+//
 //// Collection: settings
 // Document ID: app
 // Fields:
@@ -28,6 +32,7 @@ rules_version = '2';
 //   - displayOnUntil: optional UTC timestamp string for a temporary wake
 //   - defaultWindows: list of maps {start, end, action}
 //   - dayOverrides: map of date -> {mode, windows?}
+//   - weeklyWindows: map of weekday -> off windows, with an empty list for an open schedule
 //   - habitAppearance: optional custom names, colors and display order
 //
 // Collection: calendar
@@ -120,10 +125,27 @@ service cloud.firestore {
         && value.order is list && value.order.size() == habitKeys().size() && value.order.hasAll(habitKeys());
     }
 
+    function isValidWeekdayHours(schedule, weekday) {
+      let windows = schedule.get(weekday, []);
+      return windows is list && windows.size() <= 8;
+    }
+
+    function isValidWeeklyHours(schedule) {
+      return schedule is map
+        && schedule.keys().hasOnly(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
+        && isValidWeekdayHours(schedule, 'monday')
+        && isValidWeekdayHours(schedule, 'tuesday')
+        && isValidWeekdayHours(schedule, 'wednesday')
+        && isValidWeekdayHours(schedule, 'thursday')
+        && isValidWeekdayHours(schedule, 'friday')
+        && isValidWeekdayHours(schedule, 'saturday')
+        && isValidWeekdayHours(schedule, 'sunday');
+    }
+
     function isValidSettings(data) {
       return data.keys().hasOnly([
           'look', 'darkMode', 'displayOn', 'displayOnUntil', 'defaultWindows', 'dayOverrides', 'habitAppearance',
-          'hideSmoke', 'showWallTasks', 'followPhoneTheme', 'phoneDarkMode'
+          'hideSmoke', 'showWallTasks', 'followPhoneTheme', 'phoneDarkMode', 'weeklyWindows'
         ])
         && data.get('look', 'month') in ['month', 'year', 'habits', 'clock']
         && data.get('darkMode', false) is bool
@@ -136,6 +158,7 @@ service cloud.firestore {
         && (!('defaultWindows' in data)
           || (data.defaultWindows is list && data.defaultWindows.size() > 0 && data.defaultWindows.size() <= 8))
         && data.get('dayOverrides', {}) is map && data.get('dayOverrides', {}).size() <= 400
+        && isValidWeeklyHours(data.get('weeklyWindows', {}))
         && (!('habitAppearance' in data) || isValidHabitAppearance(data.habitAppearance));
     }
 
@@ -171,6 +194,13 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['city'])
         && request.resource.data.city is string && request.resource.data.city.size() <= 80;
       allow delete: if isSignedIn();
+    }
+
+    match /starredDays/{day} {
+      allow read, delete: if isSignedIn();
+      allow create, update: if isSignedIn() && isDate(day)
+        && request.resource.data.keys().hasOnly(['reason'])
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 120;
     }
 
     match /settings/app {

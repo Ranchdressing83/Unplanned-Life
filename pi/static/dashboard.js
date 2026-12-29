@@ -34,9 +34,84 @@ function bindHabits(today) {
   });
 }
 
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+function bindDisplayHours(data, selectedDay) {
+  const settings = data.settings;
+  const day = document.getElementById("schedule-day");
+  const mode = document.getElementById("day-mode");
+  const custom = document.getElementById("custom-hours");
+  const rows = document.getElementById("off-windows");
+  const add = document.getElementById("add-window");
+  const save = document.getElementById("save-hours");
+  const todayWeekday = formatDay(data.today, { weekday: "long" }).toLowerCase();
+
+  function updateControls() {
+    custom.hidden = mode.value !== "custom";
+    save.disabled = mode.value === "custom" && !rows.children.length;
+    add.disabled = rows.children.length >= 8;
+  }
+
+  function addWindow(window) {
+    const row = document.createElement("div");
+    row.className = "row time-fields";
+    row.dataset.action = window.action;
+    row.innerHTML = `
+      <label>Off from <input type="time" value="${escapeHtml(window.start)}" required></label>
+      <label>Off until <input type="time" value="${escapeHtml(window.end)}" required></label>
+      <button type="button">Remove</button>`;
+    row.querySelector("button").onclick = () => {
+      row.remove();
+      updateControls();
+    };
+    rows.append(row);
+  }
+
+  function loadDay() {
+    const isToday = day.value === "today";
+    const weekly = settings.weeklyWindows?.[isToday ? todayWeekday : day.value];
+    const override = settings.dayOverrides?.[data.today];
+    mode.options[0].textContent = isToday ? "Use weekly schedule" : "Use default hours";
+    mode.options[1].textContent = isToday ? "Keep screen on today" : "No off windows";
+    mode.value = isToday ? override?.mode || "default" : !weekly ? "default" : weekly.length ? "custom" : "keep_on";
+    const windows = (isToday ? override?.windows : undefined) ?? weekly ?? settings.defaultWindows;
+    rows.replaceChildren();
+    windows.forEach(addWindow);
+    updateControls();
+  }
+
+  day.value = selectedDay;
+  day.onchange = loadDay;
+  mode.onchange = updateControls;
+  add.onclick = () => {
+    addWindow({ start: "10:00", end: "18:00", action: "off" });
+    updateControls();
+  };
+  save.onclick = () => {
+    let windows = [];
+    if (mode.value === "custom") {
+      const inputs = [...rows.querySelectorAll("input")];
+      const invalid = inputs.find((input) => !input.validity.valid);
+      if (invalid) {
+        invalid.reportValidity();
+        return;
+      }
+      windows = Array.from(rows.children, (row) => {
+        const [start, end] = row.querySelectorAll("input");
+        return { start: start.value, end: end.value, action: row.dataset.action };
+      });
+    }
+    if (day.value === "today") {
+      saveSettings({ dayOverride: { date: data.today, mode: mode.value, windows } });
+    } else {
+      saveSettings({ weeklyHours: { weekday: day.value, windows: mode.value === "default" ? null : windows } });
+    }
+  };
+  loadDay();
+}
+
 function render(data) {
   const settings = data.settings || {};
-  const todayOverride = settings.dayOverrides?.[data.today] || { mode: "default" };
   const events = (data.events || []).slice(0, 40).map((event) => {
     const when = `${event.start_date} · ${event.all_day ? "All day" : event.start}`;
     const detail = [event.location, event.description].filter(Boolean).join(" · ");
@@ -45,8 +120,7 @@ function render(data) {
       <strong>${escapeHtml(event.title)}</strong>${detail ? `<div class="muted">${escapeHtml(detail)}</div>` : ""}
     </li>`;
   }).join("");
-  const defaultWindows = settings.defaultWindows || [];
-  const windows = todayOverride.windows || defaultWindows;
+  const selectedDay = document.getElementById("schedule-day")?.value || "today";
   const date = formatDay(data.today, { dateStyle: "full" });
   const awayDate = document.getElementById("away-date")?.value || data.today;
 
@@ -86,6 +160,7 @@ function render(data) {
               <button id="display-off">Turn off</button>
               <button id="display-schedule">Follow schedule</button>
             </div>
+            <p class="muted">Follow schedule uses Eastern display hours. The screen stays off during an off window.</p>
             <label>Look
               <select id="look">
                 <option value="month" ${settings.look === "month" ? "selected" : ""}>Month calendar</option>
@@ -116,28 +191,26 @@ function render(data) {
             </form>
           </section>
           <section class="panel">
-            <h2>Today’s display hours</h2>
-            <p class="muted">Default off windows in ${escapeHtml(data.timezone)}:
-              ${defaultWindows.map((window) => `${escapeHtml(window.start)}–${escapeHtml(window.end)}`).join(" and ")}.
-            </p>
-            <label>Hours
-              <select id="day-mode">
-                <option value="default" ${todayOverride.mode === "default" ? "selected" : ""}>Use default hours</option>
-                <option value="keep_on" ${todayOverride.mode === "keep_on" ? "selected" : ""}>Keep screen on</option>
-                <option value="custom" ${todayOverride.mode === "custom" ? "selected" : ""}>Custom hours</option>
+            <h2>Display hours</h2>
+            <label>Day
+              <select id="schedule-day">
+                <option value="today">Today only</option>
+                ${weekdays.map((name) => `<option value="${name.toLowerCase()}">${name}</option>`).join("")}
               </select>
             </label>
-            <div id="custom-hours" ${todayOverride.mode === "custom" ? "" : "hidden"}>
-              <div class="row time-fields">
-                <label>First off start <input id="w1s" type="time" value="${escapeHtml(windows[0]?.start || "00:00")}"></label>
-                <label>First off end <input id="w1e" type="time" value="${escapeHtml(windows[0]?.end || "07:00")}"></label>
-              </div>
-              <div class="row time-fields">
-                <label>Second off start <input id="w2s" type="time" value="${escapeHtml(windows[1]?.start || "10:00")}"></label>
-                <label>Second off end <input id="w2e" type="time" value="${escapeHtml(windows[1]?.end || "18:00")}"></label>
-              </div>
+            <p class="muted">Times are Eastern. Recurring windows that end earlier than they start run into the next day.</p>
+            <label>Hours
+              <select id="day-mode">
+                <option value="default">Use default hours</option>
+                <option value="keep_on">No off windows</option>
+                <option value="custom">Custom hours</option>
+              </select>
+            </label>
+            <div id="custom-hours" hidden>
+              <div id="off-windows"></div>
+              <button type="button" id="add-window">Add off window</button>
             </div>
-            <button id="save-hours">Save today’s hours</button>
+            <button type="button" id="save-hours">Save hours</button>
           </section>
         </div>
       </div>
@@ -178,18 +251,7 @@ function render(data) {
       city: awayToggle.checked ? awayCity.value : "",
     }, "PUT");
   };
-  const mode = document.getElementById("day-mode");
-  mode.onchange = () => { document.getElementById("custom-hours").hidden = mode.value !== "custom"; };
-  document.getElementById("save-hours").onclick = () => {
-    const payload = { dayOverride: { date: data.today, mode: mode.value } };
-    if (mode.value === "custom") {
-      payload.dayOverride.windows = [
-        { start: document.getElementById("w1s").value, end: document.getElementById("w1e").value, action: "off" },
-        { start: document.getElementById("w2s").value, end: document.getElementById("w2e").value, action: "off" },
-      ];
-    }
-    saveSettings(payload);
-  };
+  bindDisplayHours(data, selectedDay);
   document.getElementById("refresh-cal").onclick = () => change("/api/calendar/refresh");
 }
 
@@ -198,7 +260,7 @@ let saving = false;
 async function change(path, body, method = "POST") {
   if (saving) return false;
   saving = true;
-  const controls = document.querySelectorAll("button, input, select");
+  const controls = document.querySelectorAll("button:enabled, input:enabled, select:enabled");
   controls.forEach((control) => { control.disabled = true; });
   try {
     await api(path, {

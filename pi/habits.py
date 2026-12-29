@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from config import HABITS
 
 WORKOUT_TYPES = ("upper_pull", "upper_push", "lower", "run", "other")
+WEEKLY_WORKOUT_GOAL = 4
 
 
 def empty_day() -> dict:
@@ -51,6 +52,7 @@ def year_count(done_dates: set[date], today: date) -> int:
 
 
 def summarize(days: dict[str, dict], today: date) -> dict:
+    week_start = today - timedelta(days=today.weekday())
     dated = {}
     for key, marks in days.items():
         try:
@@ -64,6 +66,7 @@ def summarize(days: dict[str, dict], today: date) -> dict:
         done = {day for day, marks in dated.items() if marks.get(habit)}
         summary[habit] = {
             "streak": current_streak(done, today),
+            "week": sum(day >= week_start for day in done),
             "month": month_count(done, today),
             "year": year_count(done, today),
         }
