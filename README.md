@@ -1,6 +1,6 @@
 # Unplanned Life
 
-The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s daily precipitation forecast, and the next two uptown F arrivals at East Broadway.
+The iPhone app manages tasks, habits, sleep, travel days, and the wall display. The Raspberry Pi shows the calendar, habit counts, open tasks, Manhattan’s current temperature and daily precipitation forecast, and the next two uptown F arrivals at East Broadway.
 
 Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, and later edits: [SETUP.md](SETUP.md).
 

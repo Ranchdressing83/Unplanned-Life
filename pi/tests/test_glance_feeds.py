@@ -1,7 +1,7 @@
 import pytest
 from google.transit import gtfs_realtime_pb2 as gtfs
 
-from glance_feeds import arrival_times, precipitation_types
+from glance_feeds import arrival_times, forecast_from_payload, precipitation_types
 
 
 def test_arrivals_filter_track_route_trip_status_and_age():
@@ -50,3 +50,27 @@ def test_daily_forecast_distinguishes_dry_rain_snow_and_other():
     assert precipitation_types(daily, "2026-12-31") == ["Freezing precipitation"]
     with pytest.raises(ValueError, match="incomplete"):
         precipitation_types(daily, "2027-01-01")
+
+
+def test_forecast_includes_rounded_fahrenheit_temperature():
+    payload = {
+        "current": {"temperature_2m": 39.3},
+        "daily": {
+            "time": ["2026-12-29"],
+            "precipitation_sum": [0.4],
+            "rain_sum": [0.4],
+            "showers_sum": [0],
+            "snowfall_sum": [0],
+            "weather_code": [51],
+            "temperature_2m_max": [42.5],
+            "temperature_2m_min": [37.4],
+        },
+    }
+    forecast = forecast_from_payload(payload, "2026-12-29")
+    assert forecast["types"] == ["Rain"]
+    assert forecast["temperature"] == 39
+    assert forecast["high"] == 43
+    assert forecast["low"] == 37
+    payload["current"]["temperature_2m"] = None
+    with pytest.raises(ValueError, match="incomplete"):
+        forecast_from_payload(payload, "2026-12-29")

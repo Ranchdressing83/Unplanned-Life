@@ -592,7 +592,7 @@ def main() -> None:
     jobs = [
         (20, apply_display),
         (30, refresh_subway),
-        (300, refresh_precipitation),
+        (120, refresh_precipitation),
         (10800, refresh_calendar),
     ]
     for seconds, action in jobs:
