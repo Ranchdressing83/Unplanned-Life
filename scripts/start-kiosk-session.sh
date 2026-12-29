@@ -20,7 +20,7 @@ fi
 pkill -x swayidle >/dev/null 2>&1 || true
 
 systemctl --user import-environment \
-  WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR \
+  WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR \
   >/dev/null 2>&1 || true
 
 if systemctl --user start unplanned-life-kiosk.service >/dev/null 2>&1; then

@@ -75,18 +75,25 @@ export XDG_RUNTIME_DIR="/run/user/\$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=\${XDG_RUNTIME_DIR}/bus"
 cd '${REMOTE_DIR}'
 chmod +x scripts/*.sh
-./scripts/install-on-pi.sh
+UNPLANNED_DEFER_KIOSK=1 ./scripts/install-on-pi.sh
 systemctl --user restart unplanned-life.service
-systemctl --user restart unplanned-life-kiosk.service || true
 for attempt in \$(seq 1 15); do
-  if curl -fsS --max-time 1 http://127.0.0.1:5000/health >/dev/null; then
+  if curl -fsS --max-time 1 http://127.0.0.1:5000/health >/dev/null 2>&1; then
     break
   fi
   if [[ "\${attempt}" == 15 ]]; then
     echo "Glance server did not become healthy." >&2
+    journalctl --user -u unplanned-life.service -n 20 --no-pager >&2
     exit 1
   fi
   sleep 1
 done
-echo "Glance restarted. Open the Pi screen or http://${PI_HOST}:5000/"
+echo "Glance server is healthy at http://${PI_HOST}:5000/."
+if ! systemctl --user restart unplanned-life-kiosk.service ||
+   ! systemctl --user is-active --quiet unplanned-life-kiosk.service; then
+  echo "The kiosk service failed to start." >&2
+  journalctl --user -u unplanned-life-kiosk.service -n 20 --no-pager >&2
+  exit 1
+fi
+echo "Kiosk service is running. If the wall is blank, check the display schedule and kiosk log."
 EOF

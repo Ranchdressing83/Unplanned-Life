@@ -19,6 +19,10 @@ rules_version = '2';
 // Document ID: UUID
 // Fields: title, completed, and optional dueDate (YYYY-MM-DD)
 //
+// Collection: starredDays
+// Document ID: YYYY-MM-DD
+// Fields: reason (empty when no reason was entered)
+//
 //// Collection: settings
 // Document ID: app
 // Fields:
@@ -28,6 +32,7 @@ rules_version = '2';
 //   - displayOnUntil: optional UTC timestamp string for a temporary wake
 //   - defaultWindows: list of maps {start, end, action}
 //   - dayOverrides: map of date -> {mode, windows?}
+//   - weeklyWindows: map of weekday -> off windows, with an empty list for an open schedule
 //   - habitAppearance: optional custom names, colors and display order
 //
 // Collection: calendar
@@ -42,7 +47,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && !exists(/databases/$(database)/documents/financeKiosks/$(request.auth.uid));
     }
 
     function isDate(value) {
@@ -120,10 +126,27 @@ service cloud.firestore {
         && value.order is list && value.order.size() == habitKeys().size() && value.order.hasAll(habitKeys());
     }
 
+    function isValidWeekdayHours(schedule, weekday) {
+      let windows = schedule.get(weekday, []);
+      return windows is list && windows.size() <= 8;
+    }
+
+    function isValidWeeklyHours(schedule) {
+      return schedule is map
+        && schedule.keys().hasOnly(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
+        && isValidWeekdayHours(schedule, 'monday')
+        && isValidWeekdayHours(schedule, 'tuesday')
+        && isValidWeekdayHours(schedule, 'wednesday')
+        && isValidWeekdayHours(schedule, 'thursday')
+        && isValidWeekdayHours(schedule, 'friday')
+        && isValidWeekdayHours(schedule, 'saturday')
+        && isValidWeekdayHours(schedule, 'sunday');
+    }
+
     function isValidSettings(data) {
       return data.keys().hasOnly([
           'look', 'darkMode', 'displayOn', 'displayOnUntil', 'defaultWindows', 'dayOverrides', 'habitAppearance',
-          'hideSmoke', 'showWallTasks', 'followPhoneTheme', 'phoneDarkMode'
+          'hideSmoke', 'showWallTasks', 'followPhoneTheme', 'phoneDarkMode', 'weeklyWindows'
         ])
         && data.get('look', 'month') in ['month', 'year', 'habits', 'clock']
         && data.get('darkMode', false) is bool
@@ -136,6 +159,7 @@ service cloud.firestore {
         && (!('defaultWindows' in data)
           || (data.defaultWindows is list && data.defaultWindows.size() > 0 && data.defaultWindows.size() <= 8))
         && data.get('dayOverrides', {}) is map && data.get('dayOverrides', {}).size() <= 400
+        && isValidWeeklyHours(data.get('weeklyWindows', {}))
         && (!('habitAppearance' in data) || isValidHabitAppearance(data.habitAppearance));
     }
 
@@ -173,6 +197,13 @@ service cloud.firestore {
       allow delete: if isSignedIn();
     }
 
+    match /starredDays/{day} {
+      allow read, delete: if isSignedIn();
+      allow create, update: if isSignedIn() && isDate(day)
+        && request.resource.data.keys().hasOnly(['reason'])
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 120;
+    }
+
     match /settings/app {
       allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidSettings(request.resource.data);
@@ -183,6 +214,117 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidCalendar(request.resource.data);
       allow delete: if false;
+    }
+
+    function ownsFinance(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function mayReadFinance(uid) {
+      return ownsFinance(uid) || (request.auth != null
+        && get(/databases/$(database)/documents/financeKiosks/$(request.auth.uid)).data.ownerUid == uid);
+    }
+
+    function isMonth(value) {
+      return value is string && value.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$');
+    }
+
+    function isMoney(value) {
+      return value is int && value > 0 && value <= 999999999;
+    }
+
+    function financeCategories() {
+      return [
+        'Eating Out(Solo)', 'Eating Out(Social)', 'Alcohol', 'Uber', 'Events',
+        'Clothing', 'Gambling', 'Misc.', 'Travel', 'Groceries', 'Transit',
+        'Home Essentials', 'Laundry', 'Utilities', 'Rent', 'Savings',
+        'Investments - Brokerage', 'Investments - Company Stock', 'Car'
+      ];
+    }
+
+    function financeScopes() {
+      return financeCategories().concat(['overall', 'Lifestyle', 'Essentials', 'Wealth', 'Other']);
+    }
+
+    function validFinanceEntry(uid, id, entry) {
+      return entry.keys().hasOnly(['type', 'category', 'cents', 'day', 'note', 'billId', 'billMonth', 'updatedAt'])
+        && isMoney(entry.cents) && isDate(entry.day) && isReachedEasternDay(entry.day)
+        && entry.note is string && entry.note.size() <= 160 && entry.updatedAt == request.time
+        && (entry.type == 'expense' && entry.category in financeCategories()
+          && entry.billId == '' && entry.billMonth == ''
+          || entry.type == 'income' && entry.category == ''
+          && entry.billId == '' && entry.billMonth == ''
+          || entry.type == 'bill' && entry.category == ''
+          && entry.billId is string && entry.billId.matches('^[0-9a-f-]{36}$')
+          && isMonth(entry.billMonth) && id == entry.billId + '_' + entry.billMonth
+          && exists(/databases/$(database)/documents/finance/$(uid)/bills/$(entry.billId)));
+    }
+
+    match /finance/{uid}/entries/{id} {
+      allow read: if mayReadFinance(uid);
+      allow delete: if ownsFinance(uid);
+      allow create, update: if ownsFinance(uid) && validFinanceEntry(uid, id, request.resource.data);
+    }
+
+    match /finance/{uid}/budgets/{id} {
+      allow read: if mayReadFinance(uid);
+      allow delete: if ownsFinance(uid);
+      allow create, update: if ownsFinance(uid)
+        && request.resource.data.keys().hasOnly(['scope', 'period', 'month', 'cents', 'updatedAt'])
+        && request.resource.data.scope in financeScopes()
+        && request.resource.data.period in ['month', 'H1', 'H2']
+        && (request.resource.data.month == 'recurring' || isMonth(request.resource.data.month))
+        && isMoney(request.resource.data.cents) && request.resource.data.updatedAt == request.time;
+    }
+
+    match /finance/{uid}/bills/{id} {
+      allow read: if mayReadFinance(uid);
+      allow create, update: if ownsFinance(uid)
+        && id.matches('^[0-9a-f-]{36}$')
+        && request.resource.data.keys().hasOnly(['name', 'cents', 'dueDay', 'startMonth', 'endMonth', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+        && isMoney(request.resource.data.cents)
+        && request.resource.data.dueDay is int && request.resource.data.dueDay >= 1 && request.resource.data.dueDay <= 31
+        && isMonth(request.resource.data.startMonth)
+        && (request.resource.data.endMonth == '' || isMonth(request.resource.data.endMonth))
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /finance/{uid}/goals/{id} {
+      allow read: if mayReadFinance(uid);
+      allow delete: if ownsFinance(uid);
+      allow create, update: if ownsFinance(uid)
+        && request.resource.data.keys().hasOnly(['year', 'kind', 'cents', 'updatedAt'])
+        && request.resource.data.year is string && request.resource.data.year.matches('^20[0-9]{2}$')
+        && request.resource.data.kind in ['savings', 'investing']
+        && id == request.resource.data.year + '_' + request.resource.data.kind
+        && isMoney(request.resource.data.cents) && request.resource.data.updatedAt == request.time;
+    }
+
+    match /finance/{uid}/config/revision {
+      allow read: if mayReadFinance(uid);
+      allow create, update: if ownsFinance(uid)
+        && request.resource.data.keys().hasOnly(['updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /finance/{uid}/config/coverage {
+      allow read: if mayReadFinance(uid);
+      allow create, update: if ownsFinance(uid)
+        && request.resource.data.keys().hasOnly(['through'])
+        && (request.resource.data.through == ''
+          || isDate(request.resource.data.through) && isReachedEasternDay(request.resource.data.through));
+    }
+
+    match /finance/{uid}/config/wall {
+      allow read: if mayReadFinance(uid);
+      allow create, update: if ownsFinance(uid)
+        && request.resource.data.keys().hasOnly(['enabled', 'month', 'filter', 'view', 'period', 'grouping'])
+        && request.resource.data.enabled is bool && isMonth(request.resource.data.month)
+        && request.resource.data.filter in financeScopes()
+        && request.resource.data.get('view', 'overview') in ['overview', 'charts']
+        && request.resource.data.get('period', 'month') in ['H1', 'H2', 'month', 'year']
+        && request.resource.data.get('grouping', 'group') in ['category', 'group'];
     }
 
     match /{document=**} {

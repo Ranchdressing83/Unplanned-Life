@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unplanned Life · Finance</title>
+  <link rel="stylesheet" href="./money.css">
+  <script type="module" src="./finance.mjs"></script>
+</head>
+<body class="finance-shell">
+<main class="finance-wrap">
+  <header><h1>Unplanned Life · Finance</h1></header>
+  <p id="status" class="finance-status" role="status">Connecting…</p>
+  <form id="login" hidden>
+    <div class="finance-fields">
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    </div>
+    <div class="finance-actions"><button type="submit">Sign in</button></div>
+  </form>
+  <div id="finance" hidden>
+    <nav class="finance-nav" aria-label="Finance">
+      <button id="review-nav" data-page="review">Review</button>
+      <button data-page="charts">Charts &amp; insights</button>
+      <button id="entry-nav" data-page="entry">Log expense</button>
+      <button data-page="setup">Budgets, bills &amp; goals</button>
+      <button data-page="wall">Pi controls</button>
+      <button id="sign-out">Sign out</button>
+    </nav>
+    <section id="review" data-panel>
+      <div class="finance-fields">
+        <label>Review month <input id="review-month" type="month" required></label>
+        <label>Compare <select id="review-filter"></select></label>
+      </div>
+      <details>
+        <summary>Set expenses entered through</summary>
+        <form id="coverage-form">
+          <div class="finance-fields">
+            <label>Expenses entered through <input name="through" type="date" required></label>
+          </div>
+          <p class="money-muted">Choose the last day you’ve finished entering expenses.</p>
+          <div class="finance-actions">
+            <button id="coverage-today" type="button">Use today</button>
+            <button type="submit">Save date</button>
+            <button id="coverage-clear" type="button" hidden>Clear date</button>
+          </div>
+        </form>
+      </details>
+      <div id="review-content" aria-live="polite"></div>
+    </section>
+    <section id="charts" data-panel hidden>
+      <div class="finance-fields">
+        <label>Period <select id="chart-period"><option value="month">Month</option><option value="H1">First half</option><option value="H2">Second half</option><option value="year">Year</option></select></label>
+        <label id="chart-month-field">Month <input type="month" id="chart-month" required></label>
+        <label id="chart-year-field" hidden>Year <input type="number" id="chart-year" min="2000" max="2099" required></label>
+        <label>Spending breakdown by <select id="chart-group"><option value="category">Category</option><option value="group">Group</option></select></label>
+      </div>
+      <div id="chart-content"></div>
+    </section>
+    <section id="entry" data-panel hidden>
+      <h2 id="entry-title">Log a transaction</h2>
+      <form id="entry-form">
+        <fieldset class="finance-fields" id="entry-fields">
+          <label>Type <select name="type"><option value="expense">Expense</option><option value="income">Income</option></select></label>
+          <label id="category-field">Category <span class="money-picker"><span id="entry-color" class="money-category-dot" aria-hidden="true"></span><select name="category"></select></span></label>
+          <label>Amount ($) <input name="amount" inputmode="decimal" required></label>
+          <label>Date <input name="day" type="date" required></label>
+          <label>Note <input name="note" maxlength="160"></label>
+        </fieldset>
+        <div class="finance-actions">
+          <button type="submit" id="save-entry">Save transaction</button>
+          <button type="submit" id="save-another">Save &amp; add another</button>
+          <button type="button" id="cancel-edit" hidden>Cancel edit</button>
+        </div>
+      </form>
+      <div class="finance-fields"><label>History month <input type="month" id="entry-month"></label></div>
+      <div id="entries"></div>
+    </section>
+    <section id="setup" data-panel hidden>
+      <details open><summary>Budgets</summary>
+        <form id="budget-form">
+          <div class="finance-fields">
+            <label>Applies to <select name="scope"></select></label>
+            <label>Period <select name="period"><option value="month">Whole month</option><option value="H1">First half</option><option value="H2">Second half</option></select></label>
+            <label>Month <input name="month" type="month"></label>
+            <label><span>Apply every month</span><input name="recurring" type="checkbox"></label>
+            <label>Amount ($) <input name="amount" inputmode="decimal" required></label>
+          </div>
+          <div class="finance-actions"><button type="submit">Save budget</button></div>
+        </form>
+        <div id="budgets"></div>
+      </details>
+      <details open><summary>Recurring bills</summary>
+        <form id="bill-form">
+          <div class="finance-fields">
+            <label>Name <input name="name" maxlength="80" required></label>
+            <label>Expected amount ($) <input name="amount" inputmode="decimal" required></label>
+            <label>Due day of month <input name="dueDay" type="number" min="1" max="31" required></label>
+            <label>Start month <input name="startMonth" type="month" required></label>
+            <label>Last month (optional) <input name="endMonth" type="month"></label>
+          </div>
+          <div class="finance-actions"><button type="submit">Save schedule</button><button type="button" id="cancel-bill" hidden>Cancel edit</button></div>
+        </form>
+        <div class="finance-fields"><label>Bill month <input type="month" id="bill-month"></label></div>
+        <div id="bills"></div>
+      </details>
+      <details open><summary>Annual goals</summary>
+        <form id="goal-form">
+          <div class="finance-fields">
+            <label>Year <input name="year" type="number" min="2000" max="2099" required></label>
+            <label>Goal <select name="kind"><option value="savings">Cash savings</option><option value="investing">Personal investing</option></select></label>
+            <label>Target ($) <input name="amount" inputmode="decimal" required></label>
+          </div>
+          <div class="finance-actions"><button type="submit">Save goal</button></div>
+        </form>
+        <div id="goals"></div>
+      </details>
+    </section>
+    <section id="wall" data-panel hidden>
+      <h2>Pi wall</h2>
+      <form id="wall-form">
+        <div class="finance-fields">
+          <label>Wall view <select name="mode"><option value="regular">Regular dashboard</option><option value="overview">Money overview</option><option value="charts">Charts &amp; insights</option></select></label>
+          <label id="wall-month-field">Wall month <input name="month" type="month" required></label>
+          <label id="wall-compare-field">Compare <select name="filter"></select></label>
+          <label id="wall-period-field" hidden>Budget and breakdown period <select name="period">
+            <option value="month">Whole month</option><option value="H1">First half</option>
+            <option value="H2">Second half</option><option value="year">Year</option>
+          </select></label>
+          <label id="wall-grouping-field" hidden>Spending breakdown by <select name="grouping">
+            <option value="group">Group</option><option value="category">Category</option>
+          </select></label>
+        </div>
+        <div class="finance-actions"><button type="submit">Apply to wall</button></div>
+      </form>
+    </section>
+  </div>
+</main>
+</body>
+</html>

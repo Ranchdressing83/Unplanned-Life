@@ -251,7 +251,16 @@ class FirebaseSync:
         return self._collection("awayDays")
 
     def save_away_day(self, day: str, entry: dict | None) -> None:
-        url = f"{self._base()}/awayDays/{day}"
+        self._save_calendar_marker("awayDays", day, entry)
+
+    def pull_starred_days(self) -> dict[str, dict]:
+        return self._collection("starredDays")
+
+    def save_starred_day(self, day: str, entry: dict | None) -> None:
+        self._save_calendar_marker("starredDays", day, entry)
+
+    def _save_calendar_marker(self, collection: str, day: str, entry: dict | None) -> None:
+        url = f"{self._base()}/{collection}/{day}"
         if entry is None:
             response = self._request("DELETE", url)
             if response.status_code == 404:
@@ -275,6 +284,15 @@ class FirebaseSync:
         response = self._request(
             "PATCH", url, params=[("updateMask.fieldPaths", field) for field in fields] if fields else None,
             json=body,
+        )
+        response.raise_for_status()
+
+    def push_weekday_hours(self, weekday: str, windows: list | None) -> None:
+        schedule = {} if windows is None else {weekday: windows}
+        response = self._request(
+            "PATCH", f"{self._base()}/settings/app",
+            params=[("updateMask.fieldPaths", f"weeklyWindows.{weekday}")],
+            json=encode_document({"weeklyWindows": schedule}),
         )
         response.raise_for_status()
 

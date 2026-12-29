@@ -61,6 +61,13 @@ final class PiClient {
         ])
     }
 
+    func saveStarredDay(_ day: String, entry: StarredDay?) async throws {
+        _ = try await request("/api/starred/\(day)", method: "PUT", body: [
+            "starred": entry != nil,
+            "reason": entry?.reason ?? "",
+        ])
+    }
+
     private func endpoint(_ path: String) -> URL {
         URL(string: "http://\(config.piHost):\(config.piPort)\(path)")!
     }

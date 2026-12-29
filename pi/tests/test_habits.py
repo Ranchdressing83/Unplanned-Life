@@ -38,3 +38,17 @@ def test_smoke_x_means_smoked_that_day():
     assert summary["smoke"]["streak"] == 2
     assert summary["smoke"]["month"] == 2
     assert summary["workout"]["month"] == 1
+
+
+def test_weekly_workout_goal_counts_all_logged_types_since_monday():
+    days = {
+        "2026-12-27": {"workout": True},
+        "2026-12-28": {"workout": True},
+        "2026-12-29": {"workout": True, "workoutType": "run"},
+        "2026-12-30": {"workout": False},
+        "2026-12-31": {"workout": True, "workoutType": "lower"},
+        "2027-01-01": {"workout": True, "workoutType": "other"},
+        "2027-01-03": {"workout": True},
+    }
+    assert summarize(days, date(2027, 1, 1))["workout"]["week"] == 4
+    assert summarize(days, date(2027, 1, 4))["workout"]["week"] == 0

@@ -6,13 +6,17 @@ Desktop setup, including clone, gitignored Firebase files, Xcode, Pi install, an
 
 Time zone is Eastern (`America/New_York`). Log Drink and Smoke on days you drank alcohol or smoked. **Stats** counts those occurrences separately from completed habits. Check No Spend Day using your own definition. Edit past marks from **Wall** or **Home → Monthly Habit Overview**. Log optional workout details after checking Workout. Sleep entries use the wake-up date, and the seven-day average uses the nights with entries.
 
+The wall shows progress toward **four workout days per week**, Monday through Sunday. Any day marked Workout counts, with or without a workout type.
+
 Use **Settings → Hide Smoke** to hide the habit across both interfaces with its history retained. Use **Settings → Names, colors, and order** to customize the visible habits.
 
 Use **Home → Add travel day** to pick a date and enter an optional city. You can also open a date on the iPhone Wall tab to edit its travel status.
 
+On the iPhone **Wall** tab, open a future date and turn on **Star this day**. Add an optional reason. Both changes save automatically, and the star appears on the iPhone calendar and Pi wall.
+
 On the iPhone, **Settings → Wall Appearance → Look** switches the Raspberry Pi wall among Month calendar, Year calendar, Habit board, and Clock, weather, and transit. Year calendar shows twelve months with individual habit marks and purple travel dates. The clock look shows the live Eastern time, Manhattan temperature, wind, precipitation chance, and the next two uptown F arrivals at East Broadway. **Show tasks on wall** toggles the sidebar on the calendar looks and gives the calendar the full width when off. These settings save when changed. Password-protected walls show tasks and travel on the Pi kiosk and in signed-in browsers.
 
-Deploy the updated Firestore rules before using the new syncing settings and travel days with Firebase.
+Deploy the updated Firestore rules before syncing starred days, weekly display hours, appearance settings, and travel days with Firebase.
 
 ## What is in this repo
 
@@ -89,7 +93,7 @@ Do not put a Wi-Fi name, password, or IP address in the app. After deploy, the g
 
 ## Display hours
 
-Default off windows in Eastern time are midnight–7 a.m. and 10 a.m.–6 p.m. Change today’s hours from the app or home Wi-Fi dashboard.
+Default off windows in Eastern time are midnight–7 a.m. and 10 a.m.–6 p.m. Use **Settings → Weekly display hours** on iPhone, or **Display hours** on the home Wi-Fi dashboard, to set custom off windows for each weekday. A recurring off window can cross midnight into the following day. Use **Today's hours** on iPhone or **Today only** on the dashboard for a one-time override.
 
 In the app, open **Settings → Display Power**. **Turn Off** holds the screen off until you change the power setting. **Turn On for One Hour** wakes the screen even during an off window, then the schedule resumes. **Follow Schedule** restores scheduled control immediately. The Pi server and its data refreshes continue while the screen is off.
 

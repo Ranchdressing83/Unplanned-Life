@@ -54,6 +54,11 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 
+if ! display_ready; then
+  echo "Kiosk could not find a desktop display. Check that Raspberry Pi OS desktop auto-login is enabled." >&2
+  exit 1
+fi
+
 if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
   xset s off >/dev/null 2>&1 || true
   xset dpms 0 0 0 >/dev/null 2>&1 || true

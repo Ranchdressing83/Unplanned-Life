@@ -12,5 +12,10 @@
     "owner_email": "YOUR_SIGN_IN_EMAIL",
     "owner_password": "YOUR_SIGN_IN_PASSWORD",
     "service_account_path": ""
+  },
+  "finance_wall": {
+    "owner_uid": "CHANGE_ME",
+    "email": "CHANGE_ME",
+    "password": "CHANGE_ME"
   }
 }

@@ -3,14 +3,28 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from config import HABITS
 
 HABIT_COLORS = ("teal", "coral", "orange", "indigo", "rose")
 WALL_LOOKS = ("month", "year", "habits", "clock")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def validate_windows(value: object) -> list:
+    if not isinstance(value, list) or len(value) > 8:
+        raise ValueError("Use up to eight off windows")
+    for window in value:
+        if not isinstance(window, dict) or set(window) != {"start", "end", "action"} or any(
+            not isinstance(window[key], str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", window[key])
+            for key in ("start", "end")
+        ) or window["action"] not in ("off", "dim"):
+            raise ValueError("Invalid off window")
+    return value
 
 
 def validate_habit_appearance(value: object) -> dict:
@@ -57,8 +71,8 @@ def in_window(now: datetime, start: str, end: str) -> bool:
 def default_display_settings() -> dict:
     return {
         "look": "month",
-        "darkMode": False,
-        "followPhoneTheme": True,
+        "darkMode": True,
+        "followPhoneTheme": False,
         "hideSmoke": False,
         "showWallTasks": True,
         "displayOn": True,
@@ -68,6 +82,7 @@ def default_display_settings() -> dict:
             {"start": "10:00", "end": "18:00", "action": "off"},
         ],
         "dayOverrides": {},
+        "weeklyWindows": {},
     }
 
 
@@ -90,6 +105,13 @@ def normalize_settings(raw: dict | None) -> dict:
         settings["defaultWindows"] = raw["defaultWindows"]
     if isinstance(raw.get("dayOverrides"), dict):
         settings["dayOverrides"] = raw["dayOverrides"]
+    if isinstance(raw.get("weeklyWindows"), dict):
+        for weekday in WEEKDAYS:
+            if weekday in raw["weeklyWindows"]:
+                try:
+                    settings["weeklyWindows"][weekday] = validate_windows(raw["weeklyWindows"][weekday])
+                except ValueError:
+                    continue
     if "habitAppearance" in raw:
         try:
             settings["habitAppearance"] = validate_habit_appearance(raw["habitAppearance"])
@@ -115,9 +137,30 @@ def screen_state(now: datetime, settings: dict) -> str:
     mode = override.get("mode") or "default"
     if mode == "keep_on":
         return "on"
-    windows = settings["defaultWindows"]
     if mode == "custom" and isinstance(override.get("windows"), list):
-        windows = override["windows"]
+        return _state_for_windows(now, override["windows"])
+    weekday = now.weekday()
+    weekly = settings["weeklyWindows"]
+    windows = weekly.get(WEEKDAYS[weekday])
+    previous_date = (now.date() - timedelta(days=1)).isoformat()
+    previous_mode = settings["dayOverrides"].get(previous_date, {}).get("mode")
+    previous = [] if previous_mode in ("keep_on", "custom") else weekly.get(WEEKDAYS[weekday - 1], [])
+    current = now.strftime("%H:%M")
+    # A recurring overnight window starts on the selected weekday.
+    spill = [
+        window for window in previous
+        if window["start"] > window["end"] and current < window["end"]
+    ]
+    if windows is None:
+        return _state_for_windows(now, settings["defaultWindows"] + spill)
+    active = [
+        window for window in windows
+        if window["start"] <= window["end"] or current >= window["start"]
+    ]
+    return _state_for_windows(now, active + spill)
+
+
+def _state_for_windows(now: datetime, windows: list) -> str:
     for window in windows:
         start = window.get("start")
         end = window.get("end")

@@ -7,14 +7,16 @@ function eventHtml(event) {
   </div>`;
 }
 
-function habitSummaries(habits) {
+function habitSummaries(habits, workoutGoal) {
   return habits.map((habit) => {
-    const { streak, month, year } = habit.summary;
+    const { streak, week, month, year } = habit.summary;
+    const progress = habit.key === "workout" ? `${week}/${workoutGoal}` : week;
     return `<div class="habit${habit.negative ? " negative-habit" : ""}">
       ${habitIcon(habit)}
       <div class="habit-info">
         <strong>${habit.label}</strong>
         <dl class="habit-metrics">
+          <div><dt>This week</dt><dd>${progress}</dd></div>
           <div><dt>${habit.negative ? "Month logged" : "Month"}</dt><dd>${month}</dd></div>
           ${habit.negative ? "" : `<div><dt>Streak</dt><dd>${streak}</dd></div>`}
           <div><dt>${habit.negative ? "Year logged" : "Year"}</dt><dd>${year}</dd></div>
@@ -31,14 +33,24 @@ function habitDot(habit, done, inactive = false, date = "") {
     ${inactive ? 'aria-hidden="true"' : `role="img" aria-label="${label}" title="${label}"`}></span>`;
 }
 
+function starredLabel(star) {
+  return star.reason ? `Starred: ${escapeHtml(star.reason)}` : "Starred day";
+}
+
 function monthView(data, habits) {
   const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const head = weekdays.map((day) => `<th scope="col">${day}</th>`).join("");
   const rows = data.weeks.map((week) => {
     const cells = week.map((cell) => {
       const away = data.awayDays?.[cell.date];
+      const star = data.starredDays?.[cell.date];
       const awayLabel = away ? escapeHtml(away.city || "Out of town") : "";
-      const classes = ["day-card", cell.in_month ? "" : "out", cell.is_today ? "today" : "", away ? "away" : ""].join(" ");
+      const reason = star?.reason ? escapeHtml(star.reason) : "";
+      const hasNotes = Boolean(away || reason);
+      const classes = [
+        "day-card", cell.in_month ? "" : "out", cell.is_today ? "today" : "",
+        away ? "away" : "", hasNotes ? "has-notes" : "",
+      ].join(" ");
       const marks = habits.map((habit) => {
         const done = Boolean(cell.marks?.[habit.key]);
         return habitDot(habit, done, !done && (!cell.in_month || cell.date > data.today));
@@ -46,13 +58,19 @@ function monthView(data, habits) {
       const events = (cell.events || []).map(eventHtml).join("");
       return `<td class="${classes}" ${cell.is_today ? 'aria-current="date"' : ""}>
         <div class="day-header">
-          <time class="daynum" datetime="${cell.date}" aria-label="${formatDay(cell.date, { dateStyle: "long" })}">
-            ${String(cell.day).padStart(2, "0")}
-          </time>
+          <div class="day-number">
+            <time class="daynum" datetime="${cell.date}" aria-label="${formatDay(cell.date, { dateStyle: "long" })}">
+              ${String(cell.day).padStart(2, "0")}
+            </time>
+            ${star ? `<span class="day-star" role="img" aria-label="${starredLabel(star)}" title="${starredLabel(star)}">★</span>` : ""}
+          </div>
           ${cell.is_today ? '<span class="today-tag">Today</span>' : ""}
         </div>
         <div class="marks">${marks}</div>
-        ${away ? `<div class="away-tag" title="Out of town · ${awayLabel}">${awayLabel}</div>` : ""}
+        ${hasNotes ? `<div class="day-notes">
+          ${away ? `<div class="away-tag" title="Out of town · ${awayLabel}">${awayLabel}</div>` : ""}
+          ${reason ? `<div class="star-reason" title="${reason}">${reason}</div>` : ""}
+        </div>` : ""}
         ${events ? `<div class="day-events">${events}</div>` : ""}
       </td>`;
     }).join("");
@@ -75,12 +93,14 @@ function yearView(data, habits) {
       if (day < 1 || day > length) return '<span aria-hidden="true"></span>';
       const date = new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
       const away = data.awayDays?.[date];
+      const star = data.starredDays?.[date];
       const hasEvents = eventDates.has(date);
       const marks = data.days?.[date] || {};
       const checked = habits.filter((habit) => marks[habit.key]);
       const details = [
         formatDay(date, { dateStyle: "long" }),
         away ? escapeHtml(away.city ? `Out of town in ${away.city}` : "Out of town") : "",
+        star ? starredLabel(star) : "",
         hasEvents ? "Calendar events" : "",
         ...checked.map((habit) => `${habit.label} ${habit.negative ? "logged" : "completed"}`),
       ].filter(Boolean).join(" · ");
@@ -91,6 +111,7 @@ function yearView(data, habits) {
       return `<time class="${classes}" datetime="${date}" title="${details}" aria-label="${details}"
         ${date === data.today ? 'aria-current="date"' : ""}>
         <span>${day}</span>
+        ${star ? '<span class="day-star" aria-hidden="true">★</span>' : ""}
         <span class="year-marks" aria-hidden="true">${dots}</span>
         ${hasEvents ? '<span class="year-event" aria-hidden="true"></span>' : ""}
       </time>`;
@@ -102,21 +123,28 @@ function yearView(data, habits) {
   return `<div class="year-calendar" aria-label="${year} calendar">${months}</div>`;
 }
 
-function yearKey(habits) {
+function yearKey(habits, workoutGoal) {
   const items = habits.map((habit) => `<div>
     ${habitDot(habit, true, true)}<span>${habit.label}</span>
     <strong aria-label="${habit.summary.year} days ${habit.negative ? "logged" : "completed"}">${habit.summary.year}</strong>
+    ${habit.key === "workout" ? `<span class="muted">${habit.summary.week}/${workoutGoal} this week</span>` : ""}
   </div>`).join("");
   return `<section class="year-key" aria-label="Yearly habit totals and calendar legend">
     ${items}
     <div><span class="year-away-key" aria-hidden="true"></span>Out of town</div>
+    <div><span class="day-star" aria-hidden="true">★</span>Starred day</div>
     <div><span class="year-event" aria-hidden="true"></span>Calendar event</div>
   </section>`;
 }
 
 function habitsView(data, habits) {
   const days = data.weeks.flat().filter((cell) => cell.in_month);
-  const headers = days.map((cell) => `<span class="${cell.is_today ? "board-today" : ""}">${cell.day}</span>`).join("");
+  const headers = days.map((cell) => {
+    const star = data.starredDays?.[cell.date];
+    return `<span class="${cell.is_today ? "board-today" : ""}">
+      ${cell.day}${star ? `<span class="day-star" role="img" aria-label="${starredLabel(star)}" title="${starredLabel(star)}">★</span>` : ""}
+    </span>`;
+  }).join("");
   const rows = habits.map((habit) => {
     const dots = days.map((cell) => {
       const date = formatDay(cell.date, { month: "short", day: "numeric" });
@@ -129,7 +157,7 @@ function habitsView(data, habits) {
     </div>`;
   }).join("");
   return `<section class="board" aria-label="Monthly habit board" style="--day-count: ${days.length}">
-    <div class="board-row board-header" aria-hidden="true"><span>Day</span><div class="board-days">${headers}</div></div>
+    <div class="board-row board-header"><span>Day</span><div class="board-days">${headers}</div></div>
     ${rows}
   </section>`;
 }
@@ -290,7 +318,7 @@ function clockView(data) {
 
 function render(data) {
   const isClock = data.look === "clock";
-  document.body.dataset.theme = isClock || data.darkMode ? "dark" : "light";
+  document.body.dataset.theme = isClock || data.darkMode !== false ? "dark" : "light";
   document.body.classList.toggle("clock-look", isClock);
   const shaded = data.screen === "off" || data.screen === "dim";
   if (isClock) {
@@ -321,24 +349,57 @@ function render(data) {
         </div>
         <div class="glance-feeds">${precipitationHtml(data.precipitation)}${subwayHtml(data.subway, data.now)}</div>
       </header>
-      ${isYear ? yearKey(habits) : `<section class="habits" style="--habit-count: ${habits.length}" aria-label="Habit totals">${habitSummaries(habits)}</section>`}
       <div class="wall-content${tasks ? " with-tasks" : ""}">
         <main class="wall-calendar">${body}</main>
         ${tasks}
       </div>
+      ${isYear ? yearKey(habits, data.weeklyWorkoutGoal) : `<section class="habits" style="--habit-count: ${habits.length}" aria-label="Habit totals">${habitSummaries(habits, data.weeklyWorkoutGoal)}</section>`}
     </div>`;
 }
 
+let updatingWall = false;
+let financeVisible = false;
+
 async function tick() {
+  if (updatingWall) return;
+  updatingWall = true;
+  const app = document.getElementById("app");
   try {
-    const response = await fetch("/api/glance", { cache: "no-store" });
+    const isKioskHost = ["localhost", "127.0.0.1"].includes(location.hostname);
+    const financeRequest = isKioskHost
+      ? fetch("/api/wall-finance", { cache: "no-store", signal: AbortSignal.timeout(3000) })
+        .then((response) => response.ok ? response.json() : null).catch(() => null)
+      : Promise.resolve(null);
+    const [response, finance] = await Promise.all([
+      fetch("/api/glance", { cache: "no-store", signal: AbortSignal.timeout(3000) }),
+      financeRequest,
+    ]);
     if (!response.ok) throw new Error("Could not load the wall");
-    render(await response.json());
-  } catch {
-    const app = document.getElementById("app");
-    if (!app.querySelector(".wrap")) {
-      app.innerHTML = '<p class="empty wall-empty" role="status">Wall display unavailable</p>';
+    const normal = await response.json();
+    if (finance?.enabled && /^\d{4}-\d{2}$/.test(finance.month)) {
+      const shade = normal.screen === "off" || normal.screen === "dim"
+        ? `<div class="screen-${normal.screen}" aria-hidden="true"></div>` : "";
+      let review = '<section class="money-review"><h1>Money</h1><p>Waiting for finance data…</p></section>';
+      if (finance.data && finance.view === "charts") {
+        const { renderBoardCharts } = await import("/static/finance/board.mjs");
+        review = renderBoardCharts(finance.data, { ...finance, today: normal.today });
+      } else if (finance.data) {
+        const { renderReview } = await import("/static/finance/review.mjs");
+        review = renderReview(finance.data, { ...finance, today: normal.today });
+      }
+      app.innerHTML = shade + review;
+      financeVisible = true;
+    } else {
+      render(normal);
+      financeVisible = false;
     }
+  } catch {
+    if (financeVisible || !app.querySelector(".wrap")) {
+      app.innerHTML = '<p class="empty wall-empty" role="status">Wall display unavailable</p>';
+      financeVisible = false;
+    }
+  } finally {
+    updatingWall = false;
   }
 }
 

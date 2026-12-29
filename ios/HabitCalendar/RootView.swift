@@ -17,6 +17,8 @@ struct RootView: View {
                 .tabItem { Label("Wall", image: "calendar") }
                 StatsView()
                     .tabItem { Label("Stats", image: "chart-no-axes-column") }
+                FinanceView()
+                    .tabItem { Label("Finance", image: "wallet") }
                 SettingsView()
                     .tabItem { Label("Settings", image: "settings") }
             }
@@ -114,9 +116,14 @@ struct CalendarEventsView: View {
                 .listRowBackground(LifeTheme.panel)
             }
         }
-        .lifeListBackground()
+        .scrollContentBackground(.hidden)
+        .background(LifeTheme.calendarBackground)
         .navigationTitle("Calendar Events")
         .toolbar(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(LifeTheme.calendarBackground, for: .navigationBar)
+        .environment(\.colorScheme, .dark)
+        .tint(LifeTheme.calendarToday)
         .refreshable { await store.refresh() }
     }
 }
@@ -124,10 +131,7 @@ struct CalendarEventsView: View {
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @State private var mode = "default"
-    @State private var firstStart = "00:00"
-    @State private var firstEnd = "07:00"
-    @State private var secondStart = "10:00"
-    @State private var secondEnd = "18:00"
+    @State private var todayWindows: [DisplayWindow] = []
 
     var body: some View {
         NavigationStack {
@@ -149,7 +153,7 @@ struct SettingsView: View {
                     }
                     .frame(minHeight: 48)
                 }
-                Section("Display Power") {
+                Section {
                     Text(powerStatus)
                         .foregroundStyle(.secondary)
                     Button("Turn Off") { Task { await store.setPower(.off) } }
@@ -158,13 +162,17 @@ struct SettingsView: View {
                     if !store.powerMessage.isEmpty {
                         Text(store.powerMessage).font(.footnote).foregroundStyle(.secondary)
                     }
+                } header: {
+                    Text("Display Power")
+                } footer: {
+                    Text("Follow Schedule restores Eastern display hours. The wall stays off during an off window, including 10:00 AM–6:00 PM unless today’s hours say otherwise.")
                 }
                 Section {
                     Toggle("Match iPhone appearance", isOn: Binding(
-                        get: { store.settings.followPhoneTheme != false },
+                        get: { store.settings.matchesPhoneTheme },
                         set: { store.updateWallAppearance(followPhoneTheme: $0) }
                     ))
-                    if store.settings.followPhoneTheme == false {
+                    if !store.settings.matchesPhoneTheme {
                         Toggle("Dark mode", isOn: Binding(
                             get: { store.settings.darkMode },
                             set: { store.updateWallAppearance(darkMode: $0) }
@@ -193,25 +201,32 @@ struct SettingsView: View {
                 }
                 Section("Today's hours") {
                     Picker("Hours", selection: $mode) {
-                        Text("Default 12–7am and 10am–6pm").tag("default")
+                        Text("Use weekly schedule").tag("default")
                         Text("Keep on (work from home)").tag("keep_on")
                         Text("Custom off windows").tag("custom")
                     }
                     if mode == "custom" {
-                        TextField("Off start", text: $firstStart)
-                        TextField("Off end", text: $firstEnd)
-                        TextField("Off start", text: $secondStart)
-                        TextField("Off end", text: $secondEnd)
+                        DisplayWindowEditor(windows: $todayWindows)
                     }
                     Button("Save today's hours") {
                         Task {
-                            let windows = [
-                                DisplayWindow(start: firstStart, end: firstEnd, action: "off"),
-                                DisplayWindow(start: secondStart, end: secondEnd, action: "off"),
-                            ]
-                            await store.setTodayMode(mode, windows: mode == "custom" ? windows : nil)
+                            await store.setTodayMode(mode, windows: mode == "custom" ? todayWindows : nil)
                         }
                     }
+                    .disabled(mode == "custom" && todayWindows.isEmpty)
+                }
+                Section {
+                    ForEach(DisplayWeekday.allCases) { weekday in
+                        NavigationLink {
+                            WeeklyHoursEditor(weekday: weekday, settings: store.settings)
+                        } label: {
+                            LabeledContent(weekday.label, value: scheduleText(weekday))
+                        }
+                    }
+                } header: {
+                    Text("Weekly display hours")
+                } footer: {
+                    Text("Times are Eastern. Today's hours can override the weekly schedule.")
                 }
             }
             .font(.lifeBody)
@@ -220,6 +235,10 @@ struct SettingsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .onAppear(perform: loadSettings)
             .onChange(of: store.settings.dayOverrides) { _ in loadSettings() }
+            .onChange(of: store.settings.weeklyWindows) { _ in
+                if mode != "custom" { loadSettings() }
+            }
+            .onChange(of: store.today) { _ in loadSettings() }
             .refreshable { await store.refresh() }
         }
     }
@@ -230,21 +249,100 @@ struct SettingsView: View {
            let end = ISO8601DateFormatter().date(from: until), end > Date() {
             return "On until \(end.formatted(date: .omitted, time: .shortened))"
         }
-        return "Following the display schedule"
+        return "Following the display schedule. Off hours can keep the wall blank."
     }
 
     private func loadSettings() {
         let override = store.settings.dayOverrides[store.today]
         mode = override?.mode ?? "default"
-        let windows = override?.windows ?? store.settings.defaultWindows
-        if let first = windows.first {
-            firstStart = first.start
-            firstEnd = first.end
-        }
-        if windows.count > 1 {
-            secondStart = windows[1].start
-            secondEnd = windows[1].end
-        }
+        let weekday = DisplayWeekday(date: EasternTime.date(store.today) ?? Date())
+        todayWindows = override?.windows ?? store.settings.windows(for: weekday)
     }
 
+    private func scheduleText(_ weekday: DisplayWeekday) -> String {
+        guard let windows = store.settings.weeklyWindows?[weekday.rawValue] else { return "Default hours" }
+        if windows.isEmpty { return "No off windows" }
+        return windows.map { "\($0.start)–\($0.end)" }.joined(separator: ", ")
+    }
+}
+
+private struct WeeklyHoursEditor: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let weekday: DisplayWeekday
+    @State private var mode: String
+    @State private var windows: [DisplayWindow]
+
+    init(weekday: DisplayWeekday, settings: DisplaySettings) {
+        self.weekday = weekday
+        let custom = settings.weeklyWindows?[weekday.rawValue]
+        _mode = State(initialValue: custom.map { $0.isEmpty ? "keep_on" : "custom" } ?? "default")
+        _windows = State(initialValue: custom?.isEmpty == false ? settings.windows(for: weekday) : settings.defaultWindows)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Hours", selection: $mode) {
+                    Text("Use default hours").tag("default")
+                    Text("No off windows").tag("keep_on")
+                    Text("Custom off windows").tag("custom")
+                }
+                if mode == "custom" {
+                    DisplayWindowEditor(windows: $windows)
+                }
+            } footer: {
+                Text("Times are Eastern. If the end is earlier than the start, the window ends the next day.")
+            }
+        }
+        .lifeListBackground()
+        .navigationTitle(weekday.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    Task {
+                        let schedule = mode == "default" ? nil : (mode == "keep_on" ? [] : windows)
+                        if await store.saveWeeklyHours(weekday, windows: schedule) { dismiss() }
+                    }
+                }
+                .disabled(store.busy || (mode == "custom" && windows.isEmpty))
+            }
+        }
+        .disabled(store.busy)
+    }
+}
+
+private struct DisplayWindowEditor: View {
+    @Binding var windows: [DisplayWindow]
+
+    var body: some View {
+        Group {
+            ForEach(windows.indices, id: \.self) { index in
+                VStack(alignment: .leading) {
+                    DatePicker("Off from", selection: time($windows[index].start), displayedComponents: .hourAndMinute)
+                    DatePicker("Off until", selection: time($windows[index].end), displayedComponents: .hourAndMinute)
+                    Button("Remove window", role: .destructive) { windows.remove(at: index) }
+                }
+            }
+            Button("Add off window") {
+                windows.append(DisplayWindow(start: "10:00", end: "18:00", action: "off"))
+            }
+            .disabled(windows.count >= 8)
+        }
+        .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
+    }
+
+    // A fixed UTC reference date keeps these wall-clock times independent of daylight saving.
+    private func time(_ value: Binding<String>) -> Binding<Date> {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "HH:mm"
+        return Binding(
+            get: { formatter.date(from: value.wrappedValue) ?? Date(timeIntervalSince1970: 0) },
+            set: { value.wrappedValue = formatter.string(from: $0) }
+        )
+    }
 }

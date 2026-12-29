@@ -1,16 +1,28 @@
 import SwiftUI
 
 enum LifeTheme {
-    static let background = adaptive(0xF8FAFA, 0x111819)
-    static let panel = adaptive(0xFFFFFF, 0x192325)
-    static let border = adaptive(0xE8EEEE, 0x2C3A3D)
-    static let muted = adaptive(0x53666B, 0xAFC2C4)
-    static let tint = adaptive(0x0D6D63, 0x71E8D7)
-    static let highlight = adaptive(0xF0FFFD, 0x173531)
+    static let background = adaptive(0xF1F5EF, 0x111A15)
+    static let panel = adaptive(0xFCFDF9, 0x19271F)
+    static let border = adaptive(0xD7E2D8, 0x354A3C)
+    static let muted = adaptive(0x4E6356, 0xB2C6B7)
+    static let tint = adaptive(0x245840, 0xA6D3B4)
+    static let highlight = adaptive(0xE1EEE4, 0x233C2D)
+    static let forest = color(0x204B36)
+    static let onForest = color(0xF4F8F2)
+    static let forestDetail = color(0xC1D9C8)
+    static let forestTrack = color(0x52735C)
+    static let purple = adaptive(0x604478, 0xDCC5F4)
+    static let purpleSurface = adaptive(0xEEE5F5, 0x362B43)
+    static let calendarBackground = color(0x111715)
+    static let calendarPanel = color(0x1D2722)
+    static let calendarLine = color(0x36453C)
+    static let calendarToday = color(0xCBB1EC)
+    static let calendarTodayFill = color(0x332A41)
     static let negative = adaptive(0xA63843, 0xFDA4AF)
     static let awayBackground = adaptive(0xF0EDFF, 0x2C2543)
     static let awayInk = adaptive(0x58458E, 0xD8CAFF)
     static let awayBorder = adaptive(0xB6A8EC, 0x8070B8)
+    static let starInk = adaptive(0x8A5700, 0xFFD074)
     static let ink = color(0x1A1D1E)
 
     static func color(_ hex: UInt32) -> Color {
@@ -58,7 +70,7 @@ extension Habit {
 }
 
 extension Font {
-    static let lifeTitle = custom("PlusJakartaSans-ExtraBold", size: 46, relativeTo: .largeTitle)
+    static let lifeTitle = custom("PlusJakartaSans-ExtraBold", size: 42, relativeTo: .largeTitle)
     static let lifeHeading = custom("PlusJakartaSans-Bold", size: 19, relativeTo: .title3)
     static let lifeLabel = custom("PlusJakartaSans-Bold", size: 15, relativeTo: .body)
     static let lifeBody = custom("PlusJakartaSans-Regular", size: 15, relativeTo: .body)
@@ -76,15 +88,15 @@ struct LifeHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let subtitle {
-                Text(subtitle)
-                    .font(.lifeAccent)
-                    .foregroundStyle(LifeTheme.tint)
-            }
             Text(title)
                 .font(.lifeTitle)
-                .tracking(-2)
+                .tracking(-1)
                 .accessibilityAddTraits(.isHeader)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.lifeBody)
+                    .foregroundStyle(LifeTheme.muted)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -107,11 +119,11 @@ struct HabitIcon: View {
 }
 
 extension View {
-    func lifeCard(radius: CGFloat = 28) -> some View {
-        background(LifeTheme.panel, in: RoundedRectangle(cornerRadius: radius))
+    func lifeCard(radius: CGFloat = 18, fill: Color = LifeTheme.panel, border: Color = LifeTheme.border) -> some View {
+        background(fill, in: RoundedRectangle(cornerRadius: radius))
             .overlay {
                 RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(LifeTheme.border, lineWidth: 1)
+                    .strokeBorder(border, lineWidth: 1)
                     .allowsHitTesting(false)
             }
     }
