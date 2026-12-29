@@ -147,6 +147,20 @@ struct DisplayWindow: Codable, Equatable {
     var start: String
     var end: String
     var action: String
+
+    var fields: [String: String] { ["start": start, "end": end, "action": action] }
+}
+
+enum DisplayWeekday: String, CaseIterable, Identifiable {
+    case monday, tuesday, wednesday, thursday, friday, saturday, sunday
+
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+
+    init(date: Date) {
+        let day = EasternTime.calendar.component(.weekday, from: date)
+        self = Self.allCases[(day + 5) % 7]
+    }
 }
 
 struct DayOverride: Codable, Equatable {
@@ -164,17 +178,29 @@ struct DisplaySettings: Codable, Equatable {
         DisplayWindow(start: "10:00", end: "18:00", action: "off"),
     ]
     var dayOverrides: [String: DayOverride] = [:]
+    var weeklyWindows: [String: [DisplayWindow]]?
     var habitAppearance: HabitAppearance?
     var hideSmoke: Bool?
     var showWallTasks: Bool?
     var followPhoneTheme: Bool?
     var phoneDarkMode: Bool?
+
+    func windows(for weekday: DisplayWeekday) -> [DisplayWindow] {
+        weeklyWindows?[weekday.rawValue] ?? defaultWindows
+    }
 }
 
 struct AwayDay: Codable, Equatable {
     let city: String
 
     var label: String { city.isEmpty ? "Out of town" : "Out of town in \(city)" }
+}
+
+struct StarredDay: Codable, Equatable {
+    static let reasonLimit = 120
+    let reason: String
+
+    var label: String { reason.isEmpty ? "Starred day" : "Starred: \(reason)" }
 }
 
 struct CalendarSnapshot {

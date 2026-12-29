@@ -30,6 +30,7 @@ def test_glance_api_has_habits_and_events(client):
     payload = client.get("/api/glance").get_json()
     assert payload["timezone"] == "America/New_York"
     assert "workout" in payload["summary"]
+    assert payload["weeklyWorkoutGoal"] == 4
     assert payload["summary"]["workout"]["streak"] >= 1
     titles = [event["title"] for event in payload["events"]]
     assert "Morning standup" in titles
@@ -56,6 +57,15 @@ def test_display_and_day_override(client):
     assert off["settings"]["displayOn"] is False
     on = client.post("/api/settings", json={"displayOn": True}).get_json()
     assert on["settings"]["displayOn"] is True
+    powered_off = client.post("/api/settings", json={"power": "off"}).get_json()
+    assert powered_off["settings"]["displayOn"] is False
+    assert powered_off["screen"] == "off"
+    scheduled = client.post("/api/settings", json={"power": "schedule"}).get_json()
+    assert scheduled["settings"]["displayOn"] is True
+    assert scheduled["settings"]["displayOnUntil"] == ""
+    from app import now_local
+    from display_power import screen_state
+    assert scheduled["screen"] == screen_state(now_local(), scheduled["settings"])
     today = client.get("/api/dashboard").get_json()["today"]
     kept = client.post(
         "/api/settings",
@@ -64,6 +74,22 @@ def test_display_and_day_override(client):
     assert kept["settings"]["dayOverrides"][today]["mode"] == "keep_on"
     look = client.post("/api/settings", json={"look": "habits"}).get_json()
     assert look["settings"]["look"] == "habits"
+
+
+def test_weekly_hours_api_can_edit_and_reset_each_weekday(client):
+    client.post("/login", data={"password": "test-pass"})
+    windows = [{"start": "09:00", "end": "17:00", "action": "off"}]
+    for weekday, value in (("monday", windows), ("saturday", [])):
+        result = client.post("/api/settings", json={"weeklyHours": {"weekday": weekday, "windows": value}})
+        assert result.status_code == 200
+    saved = client.get("/api/settings").get_json()["settings"]
+    assert saved["weeklyWindows"] == {"monday": windows, "saturday": []}
+    invalid = [{"start": "25:00", "end": "17:00", "action": "off"}]
+    assert client.post(
+        "/api/settings", json={"weeklyHours": {"weekday": "monday", "windows": invalid}},
+    ).status_code == 400
+    result = client.post("/api/settings", json={"weeklyHours": {"weekday": "saturday", "windows": None}})
+    assert result.get_json()["settings"]["weeklyWindows"] == {"monday": windows}
 
 
 def test_habit_appearance_reaches_wall_without_changing_saved_marks(client):
@@ -136,6 +162,29 @@ def test_out_of_town_day_can_be_planned_with_or_without_a_city(client):
         assert guest.get("/api/glance", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).get_json()["awayDays"] == {}
     assert client.put(f"/api/away/{day}", json={"away": False}).get_json()["awayDay"] is None
     assert client.get("/api/glance").get_json()["awayDays"] == {}
+
+
+def test_starred_day_reason_and_travel_are_independent_and_private(client):
+    day = "2032-02-29"
+    path = f"/api/starred/{day}"
+    assert client.put(path, json={"starred": True}).status_code == 401
+    client.post("/login", data={"password": "test-pass"})
+    client.put(f"/api/away/{day}", json={"away": True, "city": "Montréal"})
+    assert client.put("/api/starred/2031-02-29", json={"starred": True}).status_code == 400
+    assert client.put(path, json={"starred": True, "reason": "x" * 121}).status_code == 400
+    assert client.put(path, json={"starred": True}).get_json()["starredDay"] == {"reason": ""}
+    assert client.put(path, json={"starred": True, "reason": "  Weekend trip  "}).get_json()["starredDay"] == {
+        "reason": "Weekend trip",
+    }
+    assert client.get("/api/dashboard").get_json()["starredDays"][day] == {"reason": "Weekend trip"}
+    with app.test_client() as guest:
+        local_wall = guest.get("/api/glance").get_json()
+        assert local_wall["starredDays"][day] == {"reason": "Weekend trip"}
+        assert guest.get("/api/glance", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).get_json()["starredDays"] == {}
+    assert client.put(path, json={"starred": False}).get_json()["starredDay"] is None
+    wall = client.get("/api/glance").get_json()
+    assert wall["starredDays"] == {}
+    assert wall["awayDays"][day] == {"city": "Montréal"}
 
 
 def test_past_habits_workout_details_and_sleep_are_independent(client):
@@ -227,6 +276,7 @@ def test_habit_sync_failure_does_not_prevent_wall_task_sync(client, monkeypatch)
     monkeypatch.setattr(server.FIREBASE, "pull_habits", fail_habit_sync)
     monkeypatch.setattr(server.FIREBASE, "pull_tasks", lambda open_only: tasks)
     monkeypatch.setattr(server.FIREBASE, "pull_away_days", lambda: {})
+    monkeypatch.setattr(server.FIREBASE, "pull_starred_days", lambda: {"2032-02-29": {"reason": "Trip"}})
     monkeypatch.setattr(server, "sync_settings", lambda: None)
     monkeypatch.setattr(server.time, "sleep", stop_loop)
     with pytest.raises(EndIteration):
@@ -234,4 +284,5 @@ def test_habit_sync_failure_does_not_prevent_wall_task_sync(client, monkeypatch)
 
     wall = client.get("/api/glance").get_json()
     assert [task["title"] for task in wall["wallTasks"]] == ["Pick up groceries"]
+    assert wall["starredDays"]["2032-02-29"] == {"reason": "Trip"}
     assert "Habit sync unavailable" in wall["firebase_error"]

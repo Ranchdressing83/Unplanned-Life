@@ -28,6 +28,26 @@ def test_manual_off_overrides_schedule():
     assert screen_state(at(20), settings) == "off"
 
 
+def test_follow_schedule_after_manual_off_honors_off_windows():
+    settings = default_display_settings()
+    settings["displayOn"] = False
+    assert screen_state(at(10, 11), settings) == "off"
+    settings["displayOn"] = True
+    settings["displayOnUntil"] = ""
+    assert screen_state(at(9, 0), settings) == "on"
+    assert screen_state(at(10, 11), settings) == "off"
+    assert screen_state(at(18, 0), settings) == "on"
+    settings["weeklyWindows"] = {
+        "monday": [
+            {"start": "00:00", "end": "07:00", "action": "off"},
+            {"start": "10:00", "end": "18:00", "action": "off"},
+        ],
+    }
+    tuesday_morning = at(10, 11).replace(day=29)
+    assert tuesday_morning.strftime("%A") == "Tuesday"
+    assert screen_state(tuesday_morning, settings) == "off"
+
+
 def test_keep_on_for_work_from_home_day():
     settings = default_display_settings()
     settings["dayOverrides"] = {"2026-12-28": {"mode": "keep_on"}}
@@ -57,6 +77,35 @@ def test_temporary_wake_resumes_existing_schedule():
     assert screen_state(at(12), settings) == "off"
     settings["displayOn"] = False
     assert screen_state(at(11), settings) == "off"
+
+
+def test_recurring_hours_are_independent_and_date_overrides_win():
+    settings = default_display_settings()
+    settings["weeklyWindows"] = {
+        "monday": [{"start": "08:00", "end": "09:00", "action": "off"}],
+        "saturday": [],
+    }
+    assert screen_state(at(8), settings) == "off"
+    assert screen_state(at(10), settings) == "on"
+    assert screen_state(at(10).replace(day=29), settings) == "off"
+    assert screen_state(at(10).replace(day=26), settings) == "on"
+    assert screen_state(at(8).replace(year=2027, month=1, day=4), settings) == "off"
+    settings["dayOverrides"]["2026-12-28"] = {"mode": "keep_on"}
+    assert screen_state(at(8), settings) == "on"
+
+
+def test_recurring_overnight_window_starts_on_selected_day():
+    settings = default_display_settings()
+    settings["weeklyWindows"] = {
+        "sunday": [{"start": "22:00", "end": "08:00", "action": "off"}],
+        "monday": [],
+    }
+    assert screen_state(at(2).replace(day=27), settings) == "on"
+    assert screen_state(at(22).replace(day=27), settings) == "off"
+    assert screen_state(at(7, 59), settings) == "off"
+    assert screen_state(at(8), settings) == "on"
+    settings["dayOverrides"]["2026-12-27"] = {"mode": "keep_on"}
+    assert screen_state(at(7, 59), settings) == "on"
 
 
 def _wayland_listing(output="HDMI-A-2", enabled="yes"):

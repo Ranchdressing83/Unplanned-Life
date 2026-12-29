@@ -25,16 +25,18 @@ from cache import Cache
 from calendar_ics import calendar_window, events_by_date, fetch_events
 from config import HABIT_LABELS, HABITS, cache_path, load_settings
 from display_power import (
+    WEEKDAYS,
     WALL_LOOKS,
     apply_screen_state,
     default_display_settings,
     normalize_settings,
     screen_state,
     validate_habit_appearance,
+    validate_windows,
 )
 from firebase_sync import FirebaseSync
 from glance_feeds import fetch_arrivals, fetch_precipitation
-from habits import WORKOUT_TYPES, canonical_date, summarize
+from habits import WEEKLY_WORKOUT_GOAL, WORKOUT_TYPES, canonical_date, summarize
 
 SETTINGS = load_settings()
 TZ = ZoneInfo(SETTINGS["timezone"])
@@ -122,6 +124,11 @@ def sync_away_days() -> None:
         CACHE.set_json("away_days", FIREBASE.pull_away_days())
 
 
+def sync_starred_days() -> None:
+    with STATE_LOCK:
+        CACHE.set_json("starred_days", FIREBASE.pull_starred_days())
+
+
 def apply_display() -> None:
     with DISPLAY_LOCK:
         state = screen_state(now_local(), display_settings())
@@ -153,7 +160,7 @@ def firebase_loop() -> None:
         jobs = [("Settings", sync_settings)]
         if now - last_activity >= 30:
             last_activity = now
-            jobs.extend([("Tasks", sync_open_tasks), ("Travel", sync_away_days)])
+            jobs.extend([("Tasks", sync_open_tasks), ("Travel", sync_away_days), ("Stars", sync_starred_days)])
             full = cursor is None or now - last_full >= 21600
             try:
                 cursor = sync_habits(None if full else cursor)
@@ -273,6 +280,7 @@ def glance_payload() -> dict:
         "wallTasks": wall_tasks() if settings["showWallTasks"] and private_wall else [],
         "wallTasksLocked": settings["showWallTasks"] and not private_wall,
         "awayDays": CACHE.get_json("away_days", {}) if private_wall else {},
+        "starredDays": CACHE.get_json("starred_days", {}) if private_wall else {},
         "yearEventDates": snap.get("yearEventDates") or [],
         "today": today.isoformat(),
         "now": now.isoformat(timespec="seconds"),
@@ -289,6 +297,7 @@ def glance_payload() -> dict:
         "habit_labels": HABIT_LABELS,
         "habitAppearance": settings.get("habitAppearance"),
         "summary": summarize(days, today),
+        "weeklyWorkoutGoal": WEEKLY_WORKOUT_GOAL,
         "days": days,
         "weeks": month_cells(today, days),
         "events": snap.get("events") or [],
@@ -406,21 +415,46 @@ def api_away_day(day):
             raise ValueError("Enter a city of up to 80 characters")
         city = city.strip()
         entry = {"city": city} if body["away"] else None
-        with STATE_LOCK:
-            days = CACHE.get_json("away_days", {})
-            if FIREBASE.enabled:
-                FIREBASE.save_away_day(day, entry)
-            if entry is None:
-                days.pop(day, None)
-            else:
-                days[day] = entry
-            CACHE.set_json("away_days", days)
+        save_calendar_marker("away_days", FIREBASE.save_away_day, day, entry)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     except Exception:
         app.logger.exception("Out-of-town update failed")
         return jsonify(error="Could not save the out-of-town day"), 503
     return jsonify(awayDay=entry)
+
+
+@app.route("/api/starred/<day>", methods=["PUT"])
+@login_required
+def api_starred_day(day):
+    body = request.get_json(silent=True)
+    try:
+        canonical_date(day)
+        if not isinstance(body, dict) or body.keys() - {"starred", "reason"} or type(body.get("starred")) is not bool:
+            raise ValueError("Choose whether to star the day")
+        reason = body.get("reason", "")
+        if not isinstance(reason, str) or len(reason.strip()) > 120:
+            raise ValueError("Enter a reason of up to 120 characters")
+        entry = {"reason": reason.strip()} if body["starred"] else None
+        save_calendar_marker("starred_days", FIREBASE.save_starred_day, day, entry)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        app.logger.exception("Starred day update failed")
+        return jsonify(error="Could not save the starred day"), 503
+    return jsonify(starredDay=entry)
+
+
+def save_calendar_marker(cache_key, save_remote, day, entry):
+    with STATE_LOCK:
+        days = CACHE.get_json(cache_key, {})
+        if FIREBASE.enabled:
+            save_remote(day, entry)
+        if entry is None:
+            days.pop(day, None)
+        else:
+            days[day] = entry
+        CACHE.set_json(cache_key, days)
 
 
 @app.route("/api/tasks", methods=["GET"])
@@ -491,6 +525,19 @@ def api_settings():
         with STATE_LOCK:
             current = display_settings()
             fields = []
+            weekday = None
+            if "weeklyHours" in body:
+                schedule = body["weeklyHours"]
+                if not isinstance(schedule, dict) or set(schedule) != {"weekday", "windows"}:
+                    raise ValueError("Expected a weekday and its windows")
+                weekday = schedule["weekday"]
+                if weekday not in WEEKDAYS:
+                    raise ValueError("Unknown weekday")
+                windows = schedule["windows"]
+                if windows is None:
+                    current["weeklyWindows"].pop(weekday, None)
+                else:
+                    current["weeklyWindows"][weekday] = validate_windows(windows)
             for key in ("look", "darkMode", "defaultWindows"):
                 if key in body:
                     current[key] = body[key]
@@ -538,13 +585,15 @@ def api_settings():
             saved = normalize_settings(current)
             if FIREBASE.enabled and fields:
                 FIREBASE.push_settings(saved, list(dict.fromkeys(fields)))
+            if FIREBASE.enabled and weekday:
+                FIREBASE.push_weekday_hours(weekday, saved["weeklyWindows"].get(weekday))
             CACHE.set_json("display", saved)
     except (KeyError, TypeError, ValueError):
         return jsonify(error="Invalid display settings or hours"), 400
     except Exception:
         app.logger.exception("Display settings update failed")
         return jsonify(error="Could not save display settings"), 503
-    if {"displayOn", "displayOnUntil", "defaultWindows", "dayOverrides"}.intersection(fields):
+    if weekday or {"displayOn", "displayOnUntil", "defaultWindows", "dayOverrides"}.intersection(fields):
         apply_display()
     return jsonify(settings=saved, screen=screen_state(now_local(), saved), displayPower=dict(POWER))
 
