@@ -91,6 +91,7 @@ function render(data) {
                 <option value="month" ${settings.look === "month" ? "selected" : ""}>Month calendar</option>
                 <option value="year" ${settings.look === "year" ? "selected" : ""}>Year calendar</option>
                 <option value="habits" ${settings.look === "habits" ? "selected" : ""}>Habit board</option>
+                <option value="clock" ${settings.look === "clock" ? "selected" : ""}>Clock, weather, and transit</option>
               </select>
             </label>
             <label class="switch-row">Match iPhone appearance

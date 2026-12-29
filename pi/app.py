@@ -486,7 +486,7 @@ def api_settings():
     if not isinstance(body, dict):
         return jsonify(error="Expected display settings"), 400
     if "look" in body and body["look"] not in WALL_LOOKS:
-        return jsonify(error="Choose Month calendar, Year calendar, or Habit board"), 400
+        return jsonify(error="Choose Month calendar, Year calendar, Habit board, or Clock, weather, and transit"), 400
     try:
         with STATE_LOCK:
             current = display_settings()

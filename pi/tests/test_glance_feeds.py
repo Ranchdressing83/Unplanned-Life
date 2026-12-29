@@ -1,7 +1,14 @@
 import pytest
 from google.transit import gtfs_realtime_pb2 as gtfs
 
-from glance_feeds import arrival_times, forecast_from_payload, precipitation_types
+from glance_feeds import (
+    arrival_times,
+    current_conditions,
+    forecast_from_response,
+    precipitation_types,
+    weather_label,
+    wind_compass,
+)
 
 
 def test_arrivals_filter_track_route_trip_status_and_age():
@@ -52,9 +59,43 @@ def test_daily_forecast_distinguishes_dry_rain_snow_and_other():
         precipitation_types(daily, "2027-01-01")
 
 
+def test_current_weather_maps_label_compass_and_chance():
+    payload = {
+        "current": {
+            "temperature_2m": 38.6,
+            "weather_code": 0,
+            "wind_speed_10m": 11.4,
+            "wind_direction_10m": 315,
+        },
+        "daily": {
+            "time": ["2026-12-29"],
+            "precipitation_probability_max": [15],
+        },
+    }
+    assert weather_label(0) == "CLEAR SKY"
+    assert weather_label(61) == "RAIN"
+    assert wind_compass(0) == "N"
+    assert wind_compass(315) == "NW"
+    assert current_conditions(payload, "2026-12-29") == {
+        "temperature": 39,
+        "weatherCode": 0,
+        "condition": "CLEAR SKY",
+        "windMph": 11,
+        "windDirection": "NW",
+        "precipChance": 15,
+    }
+    payload["current"]["temperature_2m"] = None
+    assert current_conditions(payload, "2026-12-29") == {}
+
+
 def test_forecast_includes_rounded_fahrenheit_temperature():
     payload = {
-        "current": {"temperature_2m": 39.3},
+        "current": {
+            "temperature_2m": 39.3,
+            "weather_code": 51,
+            "wind_speed_10m": 8.2,
+            "wind_direction_10m": 90,
+        },
         "daily": {
             "time": ["2026-12-29"],
             "precipitation_sum": [0.4],
@@ -62,15 +103,19 @@ def test_forecast_includes_rounded_fahrenheit_temperature():
             "showers_sum": [0],
             "snowfall_sum": [0],
             "weather_code": [51],
+            "precipitation_probability_max": [60],
             "temperature_2m_max": [42.5],
             "temperature_2m_min": [37.4],
         },
     }
-    forecast = forecast_from_payload(payload, "2026-12-29")
+    forecast = forecast_from_response(payload, "2026-12-29")
     assert forecast["types"] == ["Rain"]
     assert forecast["temperature"] == 39
     assert forecast["high"] == 43
     assert forecast["low"] == 37
+    assert forecast["condition"] == "DRIZZLE"
     payload["current"]["temperature_2m"] = None
-    with pytest.raises(ValueError, match="incomplete"):
-        forecast_from_payload(payload, "2026-12-29")
+    incomplete = forecast_from_response(payload, "2026-12-29")
+    assert incomplete["types"] == ["Rain"]
+    assert incomplete["high"] == 43
+    assert "temperature" not in incomplete
